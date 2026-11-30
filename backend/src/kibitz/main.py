@@ -8,9 +8,11 @@ import logging
 from fastapi import FastAPI
 
 from kibitz import __version__
+from kibitz.adapters.sqlite_index import SqliteTitleIndex
 from kibitz.api.errors import register_error_handlers
 from kibitz.api.routes import router
 from kibitz.config import Settings
+from kibitz.services.lookup import LookupService
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -27,6 +29,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
     )
     app.state.settings = settings
+
+    # Wiring: the only place that chooses concrete adapters.
+    title_index = SqliteTitleIndex(settings.imdb_db_path)
+    app.state.title_index = title_index
+    app.state.lookup_service = LookupService(title_index)
+
     app.include_router(router, prefix="/api/v1")
     register_error_handlers(app)
     return app

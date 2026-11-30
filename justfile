@@ -14,9 +14,21 @@ setup:
 dev:
     cd backend && uv run uvicorn --factory kibitz.main:create_app --reload
 
-# Backend tests with coverage
+# Backend tests with coverage (same as CI: skips the real-index eval)
 test *args:
-    cd backend && uv run pytest --cov --cov-report=term-missing {{args}}
+    cd backend && uv run pytest -m "not real_index" --cov --cov-report=term-missing {{args}}
+
+# Build the title index from IMDb's datasets into backend/data/imdb.db (~1 min after download)
+build-index *args:
+    cd backend && uv run python -m kibitz.indexing {{args}}
+
+# Lookup accuracy and latency against the real index (run build-index first)
+eval-lookup:
+    cd backend && uv run pytest -m real_index -s -q
+
+# Ask the running dev server for one title, e.g. just lookup "stranger things"
+lookup title:
+    curl -s --get "http://localhost:8000/api/v1/lookup" --data-urlencode "title={{title}}" | python3 -m json.tool
 
 # Lint, format check and type check
 lint:

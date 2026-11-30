@@ -17,7 +17,8 @@ serving: see `docs/vision.md`. Current stage and checklists: `docs/roadmap.md`.
 ## Commands
 
 `just` lists everything. Main ones: `just dev`, `just test`, `just lint`, `just fix`, `just ci`
-(everything CI runs), `just up` (Compose). In `backend/`: `uv run pytest`, `uv run pyright`.
+(everything CI runs), `just up` (Compose), `just build-index` (IMDb → `backend/data/imdb.db`),
+`just eval-lookup` (accuracy on the real index). In `backend/`: `uv run pytest`, `uv run pyright`.
 
 - uv only: `uv add` / `uv add --dev`. Never pip or poetry.
 - Done means `just ci` passes.
@@ -28,8 +29,9 @@ serving: see `docs/vision.md`. Current stage and checklists: `docs/roadmap.md`.
 - Tests never touch the network (pytest-socket enforces it). Fakes over mocks.
 - Every API failure uses `{"error": {"code", "message"}}`; domain errors subclass `KibitzError`.
 - Precision over recall: when unsure about a match, don't show it.
-- Once the eval exists: any change to recognition or matching runs it and reports the delta;
-  precision may not drop.
+- Any change to `normalize`, `matching` or the index build runs `just eval-lookup` (after
+  `just build-index` if the build changed) and reports the delta. Zero wrong matches is a hard
+  rule; recall may not drop. Thresholds live only in `MatchPolicy`.
 - Docs change in the same commit as the code they describe. Significant decisions get an ADR
   (`docs/decisions/`, copy `0000-template.md`); experiments get a write-up with numbers and cost.
 - Conventional Commits, small commits, branch + PR (squash merge).
