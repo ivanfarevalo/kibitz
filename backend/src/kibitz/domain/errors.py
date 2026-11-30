@@ -14,3 +14,15 @@ class KibitzError(Exception):
     def __init__(self, message: str) -> None:
         super().__init__(message)
         self.message = message
+
+
+class NoConfidentMatchError(KibitzError):
+    """No title matched well enough to show (precision over recall)."""
+
+    code: ClassVar[str] = "no_confident_match"
+
+
+class IndexUnavailableError(KibitzError):
+    """The title index hasn't been built or can't be opened."""
+
+    code: ClassVar[str] = "index_unavailable"

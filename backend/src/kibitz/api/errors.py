@@ -9,12 +9,15 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from kibitz.api.schemas import ErrorDetail, ErrorResponse
-from kibitz.domain.errors import KibitzError
+from kibitz.domain.errors import IndexUnavailableError, KibitzError, NoConfidentMatchError
 
 logger = logging.getLogger(__name__)
 
 # HTTP status for each domain error. Subclasses inherit their parent's status; default 400.
-STATUS_BY_ERROR: dict[type[KibitzError], int] = {}
+STATUS_BY_ERROR: dict[type[KibitzError], int] = {
+    NoConfidentMatchError: HTTPStatus.NOT_FOUND,
+    IndexUnavailableError: HTTPStatus.SERVICE_UNAVAILABLE,
+}
 
 
 def status_for(exc: KibitzError) -> int:

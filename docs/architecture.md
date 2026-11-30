@@ -3,14 +3,23 @@
 This page describes what exists now and where it is heading. Update it in the same PR as any
 structural change; the reasoning behind each change goes in an ADR.
 
-## Now (Stage 0)
+## Now (Stage 1, in progress)
 
 One container runs one FastAPI app: a modular monolith ([ADR 0002](decisions/0002-modular-monolith-first.md)).
+A batch job builds the title index from IMDb's datasets; the API opens it read-only
+([ADR 0005](decisions/0005-title-index-sqlite-trigram.md)).
 
 ```mermaid
 flowchart LR
-  phone[Phone browser] -- HTTPS --> api[FastAPI container<br/>/api/v1/health]
+  phone[Phone browser] -- HTTPS --> api[FastAPI container<br/>/api/v1/health, /api/v1/lookup]
+  api -- read-only --> db[(imdb.db<br/>SQLite + FTS5 trigram)]
+  imdb[datasets.imdbws.com] --> job[python -m kibitz.indexing<br/>nightly in GitHub Actions]
+  job -- atomic swap --> db
 ```
+
+**Lookup flow:** text → `normalize()` → candidates (exact name + trigram search, top 50) →
+`matching.choose()` (token-sort similarity decides; votes, year and primary-name hits re-rank)
+→ one confident match or `404 no_confident_match`.
 
 Inside the backend, dependencies point inward only:
 
@@ -23,10 +32,11 @@ main.py is the only module that picks concrete adapters.
 | Layer | Holds | Rule |
 |---|---|---|
 | `api/` | Routes, Pydantic schemas, error mapping, dependencies | Parse, call one service, map the result. No logic. |
-| `services/` | Use cases, e.g. the scan pipeline | Orchestrates domain + ports |
-| `domain/` | Normalise, filter, match, score | No FastAPI, httpx, sqlite3, onnxruntime. Pyright strict. |
-| `ports.py` | Protocols: `Recognizer`, `TitleIndex`, `RatingsSource`, ... | Small, one or two methods each |
-| `adapters/` | Concrete implementations of ports | The only code that talks to the outside world |
+| `services/` | Use cases: `LookupService` (later the scan pipeline) | Orchestrates domain + ports. Pyright strict. |
+| `domain/` | `normalize`, `matching`, models, errors | No FastAPI, httpx, sqlite3, onnxruntime. Pyright strict. |
+| `ports.py` | Protocols: `TitleIndex` (later `Recognizer`, `RatingsSource`) | Small, one or two methods each |
+| `adapters/` | `SqliteTitleIndex` (later OCR, OMDb, ...) | The only code that talks to the outside world |
+| `indexing/` | Batch job: IMDb datasets → `imdb.db` | Entry point like `main.py`; reuses `domain.normalize` |
 
 ## Target (Stage 3+)
 

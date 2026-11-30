@@ -7,6 +7,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.165.0",
     "pydantic-settings>=2.16.3",
+    "rapidfuzz>=3.14.6",
     "uvicorn[standard]>=0.55.0",
 ]
 
@@ -45,22 +46,26 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"] # asserts are fine in tests
+"tests/imdb_fixture.py" = ["E501"] # a data table reads better unwrapped
 
 # ---------------------------------------------------------------- pyright
 [tool.pyright]
 include = ["src", "tests"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
-# The pure core gets the strictest checking; add services/ when it exists.
-strict = ["src/kibitz/domain"]
+# The pure core and the use cases get the strictest checking.
+strict = ["src/kibitz/domain", "src/kibitz/services"]
+extraPaths = ["tests"]
 venvPath = "."
 venv = ".venv"
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
 # No network in tests: pytest-socket fails any test that opens an internet socket.
 addopts = "-ra --strict-markers --disable-socket --allow-unix-socket"
+markers = ["real_index: needs the real title index from `just build-index` (skipped otherwise)"]
 
 [tool.coverage.run]
 source = ["kibitz"]

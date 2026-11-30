@@ -1,0 +1,60 @@
+name: Title index
+
+# Nightly rebuild of the title index from IMDb's datasets (refreshed daily by IMDb).
+# Stage 1: build, sanity-check, evaluate and publish as an artifact.
+# Stage 2: upload to S3 so the deployed API picks it up.
+on:
+  schedule:
+    - cron: "0 10 * * *" # 10:00 UTC, after IMDb's daily refresh
+  workflow_dispatch:
+    inputs:
+      min_votes:
+        description: Minimum IMDb votes for a title to be indexed
+        default: "500"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: title-index
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen
+
+      - name: Build index
+        run: |
+          uv run python -m kibitz.indexing --min-votes "${MIN_VOTES:-500}" | tee build-report.json
+        env:
+          MIN_VOTES: ${{ inputs.min_votes }}
+
+      - name: Evaluate lookups against the new index
+        run: uv run pytest -m real_index -s -q -p no:cacheprovider | tee eval.txt
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Title index build"
+            echo '```json'; cat build-report.json 2>/dev/null || echo "build failed"; echo '```'
+            echo "## Lookup eval"
+            echo '```'; grep -E '^recall|WRONG|MISS' eval.txt 2>/dev/null || echo "not run"; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: imdb-index
+          path: backend/data/imdb.db
+          retention-days: 7

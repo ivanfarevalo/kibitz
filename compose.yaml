@@ -12,3 +12,6 @@ services:
     env_file:
       - path: .env
         required: false
+    volumes:
+      # The title index built by `just build-index`; read-only, like in production.
+      - ./backend/data:/app/data:ro

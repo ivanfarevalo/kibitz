@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current stage: 0 · Foundations**
+**Current stage: 1 · Recognition lab**
 
 Product first, then platform: each stage ships something usable, and later stages use the real
 app as the workload. Don't start a stage until the previous gate passes. Each stage lists its
@@ -15,7 +15,7 @@ Repo, workflow and a containerized skeleton, so every later change lands on soli
 - [x] Ruff, Pyright, pytest (no-network), pre-commit, gitleaks
 - [x] Multi-stage Dockerfile (non-root, healthcheck), Compose, justfile
 - [x] GitHub Actions CI, Dependabot, PR template; Claude Code `CLAUDE.md` + hooks
-- [ ] GitHub repo with branch protection on `main` (CI must pass, squash merge)
+- [x] GitHub repo with branch protection on `main` (CI must pass, squash merge)
 - [ ] AWS account hygiene: MFA on root, an admin IAM user/SSO, **AWS Budgets alerts at $10 / $20**
 
 **Gate:** `just ci` green locally and on GitHub; image runs and `/health` answers.
@@ -26,7 +26,9 @@ Repo, workflow and a containerized skeleton, so every later change lands on soli
 Find out what actually works for recognising titles, with numbers. See [lab/README.md](../lab/README.md).
 
 - [ ] Labelled dataset: 30+ TV photos and a few short clips across Netflix, Prime, Disney+, Max
-- [ ] Title index: IMDb datasets → SQLite/FTS (later Postgres), `normalize` + fuzzy matching, `/lookup`
+- [x] Title index: IMDb datasets → SQLite/FTS5 trigram, `normalize` + fuzzy matching, `/lookup`,
+      nightly rebuild ([ADR 0005](decisions/0005-title-index-sqlite-trigram.md))
+- [ ] Lookup follow-ups: roman numerals, faster candidate search, recent releases under 500 votes
 - [ ] `Recognizer` interface + eval harness: precision, recall, p50/p95 latency, cost per scan
 - [ ] Strategies: OCR baseline · vision LLM (hosted vs open model) · poster-embedding retrieval
 - [ ] Voice: Web Speech API vs Whisper, feeding the same matcher

@@ -5,7 +5,7 @@
 | Machine | Use it for | Limits |
 |---|---|---|
 | MacBook Air M2, 8 GB | Day-to-day development, running the API and tests, light Compose stacks | 8 GB is tight for a local Kubernetes cluster plus Postgres, Kafka and Grafana; keep heavy stacks elsewhere |
-| PC with RTX 3070 (8 GB VRAM) | GPU inference experiments, embedding the poster corpus, fine-tuning (YOLO, CLIP, LoRA on small VLMs), local Kubernetes cluster with a GPU node | 8 GB VRAM: small models, 4-bit quantisation for VLMs; not reachable by production traffic |
+| PC with RTX 3070 (8 GB VRAM), Ubuntu (upgrading 20.04 → 24.04 LTS for current CUDA and drivers) | GPU inference experiments, embedding the poster corpus, fine-tuning (YOLO, CLIP, LoRA on small VLMs), local Kubernetes cluster with a GPU node | 8 GB VRAM: small models, 4-bit quantisation for VLMs; not reachable by production traffic |
 
 ## Budget: about $20/month on AWS
 

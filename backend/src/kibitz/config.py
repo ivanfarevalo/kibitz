@@ -5,6 +5,7 @@ environment, and production injects real environment variables. One source, no s
 """
 
 from enum import StrEnum
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -24,7 +25,13 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     # Commit the running image was built from; set at docker build time.
     git_sha: str = "local"
+    # Holds imdb.db (the title index) and raw downloads; a mounted volume in production.
+    data_dir: Path = Path("data")
 
     @property
     def is_prod(self) -> bool:
         return self.env is Environment.PROD
+
+    @property
+    def imdb_db_path(self) -> Path:
+        return self.data_dir / "imdb.db"
