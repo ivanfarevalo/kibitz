@@ -1,0 +1,49 @@
+# Every common task, one short command. `just` lists them.
+# Loads .env into the environment for recipes (the app only reads real env vars).
+set dotenv-load := true
+
+default:
+    @just --list
+
+# First-time setup: Python deps and git hooks
+setup:
+    cd backend && uv sync
+    uvx pre-commit install --install-hooks --hook-type pre-commit --hook-type pre-push
+
+# API with auto-reload on http://localhost:8000 (docs at /docs)
+dev:
+    cd backend && uv run uvicorn --factory kibitz.main:create_app --reload
+
+# Backend tests with coverage
+test *args:
+    cd backend && uv run pytest --cov --cov-report=term-missing {{args}}
+
+# Lint, format check and type check
+lint:
+    cd backend && uv run ruff check .
+    cd backend && uv run ruff format --check .
+    cd backend && uv run pyright
+
+# Autofix lint and formatting
+fix:
+    cd backend && uv run ruff check --fix .
+    cd backend && uv run ruff format .
+
+# Build the production image, tagged with the current commit
+docker-build:
+    docker build --build-arg GIT_SHA=$(git rev-parse --short HEAD) -t kibitz:dev .
+
+# Run the production image locally
+docker: docker-build
+    docker run --rm -p 8000:8000 kibitz:dev
+
+# Local stack via Docker Compose
+up:
+    GIT_SHA=$(git rev-parse --short HEAD) docker compose up --build
+
+# Run every pre-commit hook against all files
+hooks:
+    uvx pre-commit run --all-files
+
+# Everything CI runs, in the same order
+ci: lint test docker-build

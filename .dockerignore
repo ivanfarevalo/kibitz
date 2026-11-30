@@ -1,0 +1,7 @@
+**
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/.python-version
+!backend/README.md
+!backend/src/**
+**/__pycache__

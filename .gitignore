@@ -1,0 +1,43 @@
+# Secrets: only .env.example is committed
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+
+# Node (frontend dev tools, later)
+node_modules/
+
+# Runtime data: SQLite files, downloaded datasets, model weights
+data/
+*.db
+*.db-*
+*.onnx
+*.pt
+*.safetensors
+
+# Recognition lab: raw photos/clips live outside git (later: S3)
+lab/data/
+lab/runs/
+
+# Terraform (later)
+.terraform/
+*.tfstate
+*.tfstate.*
+
+# Claude Code: worktrees and personal settings
+.claude/worktrees/
+.claude/settings.local.json
+
+# OS / editors
+.DS_Store
+.idea/
