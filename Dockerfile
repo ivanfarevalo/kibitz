@@ -2,7 +2,7 @@
 # Multi-stage build: stage 1 resolves the locked dependencies with uv,
 # stage 2 is a slim runtime with only the virtualenv, running as a non-root user.
 
-FROM ghcr.io/astral-sh/uv:0.8.3 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
 
 # ---------------------------------------------------------------- build
 FROM python:3.12-slim AS builder
