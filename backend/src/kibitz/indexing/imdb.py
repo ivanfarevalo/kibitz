@@ -32,6 +32,9 @@ ALIAS_REGIONS = frozenset({"US", "GB", "CA", "AU", "IE", "NZ", "XWW"})
 # Reported in the build metadata so the min_votes choice is backed by numbers.
 VOTE_THRESHOLDS: tuple[int, ...] = (100, 250, 500, 1000, 5000)
 # A real build without these is broken: Breaking Bad, Stranger Things, The Shawshank Redemption.
+# Sanity floor: ~17% below the 96.5k titles a 500-vote build had on 2026-11-30, so a
+# truncated download or broken parse fails loudly while normal day-to-day drift passes.
+DEFAULT_MIN_TITLES = 80_000
 KNOWN_TITLES = ("tt0903747", "tt4574334", "tt0111161")
 
 SCHEMA = """
@@ -69,7 +72,7 @@ class BuildConfig:
     raw_dir: Path
     out_path: Path
     min_votes: int = 500
-    min_titles: int = 100_000
+    min_titles: int = DEFAULT_MIN_TITLES
     required_ids: tuple[str, ...] = KNOWN_TITLES
     download: bool = True
     max_age_hours: float = 20.0  # reuse downloads younger than this (IMDb refreshes daily)

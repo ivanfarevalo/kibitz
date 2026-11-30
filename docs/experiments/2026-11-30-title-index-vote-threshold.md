@@ -56,6 +56,10 @@ under 200 MB.
 Keep 500 votes ([ADR 0005](../decisions/0005-title-index-sqlite-trigram.md)). Follow-ups:
 normalise roman numerals, prune common trigrams, try a lower threshold only for recent releases.
 
+**Update:** the build's sanity floor was left at 100k, so the first nightly CI run failed loudly
+(as designed). Lowered to `DEFAULT_MIN_TITLES = 80_000`, ~17% below today's count, with a test
+that keeps the floor below the last measured build.
+
 ## Cost and teardown
 
 Local only; no cloud resources.
