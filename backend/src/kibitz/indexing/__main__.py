@@ -7,7 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from kibitz.config import Settings
-from kibitz.indexing.imdb import BuildConfig, BuildError, build_index
+from kibitz.indexing.imdb import DEFAULT_MIN_TITLES, BuildConfig, BuildError, build_index
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -19,7 +19,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=settings.imdb_db_path)
     parser.add_argument("--raw-dir", type=Path, default=settings.data_dir / "raw")
     parser.add_argument("--min-votes", type=int, default=500)
-    parser.add_argument("--min-titles", type=int, default=100_000)
+    parser.add_argument("--min-titles", type=int, default=DEFAULT_MIN_TITLES)
     parser.add_argument("--no-download", action="store_true", help="use files in --raw-dir")
     parser.add_argument("--max-age-hours", type=float, default=20.0)
     args = parser.parse_args(argv)
