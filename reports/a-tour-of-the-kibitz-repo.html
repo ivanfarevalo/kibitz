@@ -1,0 +1,1474 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A tour of the Kibitz repo</title>
+<meta name="bunko:kind" content="explainer">
+<meta name="bunko:folder" content="Kibitz">
+<meta name="bunko:status" content="draft">
+<meta name="bunko:created" content="2026-12-04">
+<meta name="bunko:updated" content="2026-12-04">
+<meta name="bunko:theme" content="house">
+<meta name="bunko:style" content="house">
+<!-- bunko:theme -->
+<script>
+// House theme behavior, standard DOM only. Inlined in <head> before any stylesheet link: an inline script after a
+// stylesheet waits for it, so a slow font server would hold everything up. The saved light/dark choice is applied
+// right away, to avoid a flash; the rest binds once the page is parsed.
+(() => {
+  const WIDTH_KEY = "houseStyle.playerFrameWidth";
+  // The same key and format as the Bunko app's own switch. Inside Bunko the document shares its origin, so the two
+  // switches follow each other through the browser's storage event.
+  const THEME_KEY = "bunko.theme";
+
+  function stored(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch (_e) {
+      return null;
+    }
+  }
+  function store(key, value) {
+    try {
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
+    } catch (_e) {}
+  }
+
+  function applyTheme(value) {
+    let mode = null;
+    try {
+      mode = JSON.parse(value);
+    } catch (_e) {}
+    if (mode === "light" || mode === "dark") document.documentElement.dataset.theme = mode;
+    else delete document.documentElement.dataset.theme;
+  }
+  applyTheme(stored(THEME_KEY));
+  window.addEventListener("storage", (event) => {
+    if (event.key === THEME_KEY) applyTheme(event.newValue);
+  });
+
+  function el(tag, props, children) {
+    const node = document.createElement(tag);
+    Object.keys(props || {}).forEach((key) => {
+      if (key === "text") node.textContent = props[key];
+      else node.setAttribute(key, props[key]);
+    });
+    (children || []).forEach((child) => {
+      node.appendChild(child);
+    });
+    return node;
+  }
+  function meta(name) {
+    const tag = document.querySelector(`meta[name="bunko:${name}"]`);
+    return tag ? tag.getAttribute("content") : "";
+  }
+
+  // The byline under the title: status badge, updated date, and the light/dark switch.
+  function byline() {
+    const line = document.querySelector("header .byline");
+    if (!line) return;
+    const status = (meta("status") || "").toLowerCase();
+    if (status) line.appendChild(el("span", { class: `status ${status}`, text: status }));
+    const updated = meta("updated");
+    if (updated) {
+      const date = new Date(`${updated}T00:00:00`);
+      const text = Number.isNaN(date.getTime())
+        ? updated
+        : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+      line.appendChild(el("span", { class: "updated", text: `Updated ${text}` }));
+    }
+    const toggle = el("button", {
+      type: "button",
+      class: "theme-switch",
+      title: "Switch light and dark",
+      "aria-label": "Switch light and dark",
+    });
+    toggle.addEventListener("click", () => {
+      const root = document.documentElement;
+      const dark = root.dataset.theme
+        ? root.dataset.theme === "dark"
+        : matchMedia("(prefers-color-scheme: dark)").matches;
+      root.dataset.theme = dark ? "light" : "dark";
+      store(THEME_KEY, JSON.stringify(root.dataset.theme));
+    });
+    line.appendChild(toggle);
+  }
+
+  // Code blocks get a copy button.
+  function codeBlocks() {
+    document.querySelectorAll("main pre").forEach((pre) => {
+      if (pre.closest(".no-copy") || pre.querySelector(".copy")) return;
+      const button = el("button", { type: "button", class: "copy", text: "Copy" });
+      button.addEventListener("click", () => {
+        const text = (pre.querySelector("code") || pre).textContent;
+        const done = () => {
+          button.textContent = "Copied";
+          setTimeout(() => {
+            button.textContent = "Copy";
+          }, 1200);
+        };
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(text).then(done, () => {});
+          return;
+        }
+        const area = el("textarea", { style: "position:fixed;opacity:0" });
+        area.value = text;
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand("copy");
+        area.remove();
+        done();
+      });
+      pre.appendChild(button);
+    });
+  }
+
+  // Data tables sort by a column on click: ascending, descending, then back to the original order.
+  function sortableTables() {
+    document.querySelectorAll("table.data:not(.no-sort)").forEach((table) => {
+      const body = table.tBodies[0];
+      const head = table.tHead?.rows[0];
+      if (!body || !head) return;
+      const original = Array.prototype.slice.call(body.rows);
+      Array.prototype.forEach.call(head.cells, (cell, column) => {
+        cell.tabIndex = 0;
+        cell.setAttribute("aria-sort", "none");
+        function sort() {
+          const next = { none: "ascending", ascending: "descending", descending: "none" }[
+            cell.getAttribute("aria-sort")
+          ];
+          Array.prototype.forEach.call(head.cells, (other) => {
+            other.setAttribute("aria-sort", "none");
+          });
+          cell.setAttribute("aria-sort", next);
+          const rows = original.slice();
+          if (next !== "none") {
+            const sign = next === "ascending" ? 1 : -1;
+            rows.sort((a, b) => sign * compare(value(a, column), value(b, column)));
+          }
+          rows.forEach((row) => {
+            body.appendChild(row);
+          });
+        }
+        cell.addEventListener("click", sort);
+        cell.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            sort();
+          }
+        });
+      });
+    });
+  }
+  function value(row, column) {
+    const cell = row.cells[column];
+    if (!cell) return "";
+    return cell.hasAttribute("data-sort") ? cell.getAttribute("data-sort") : cell.textContent.trim();
+  }
+  function compare(a, b) {
+    const numbers = /^[-+]?[\d.,]+%?$/;
+    const x = parseFloat(String(a).replace(/[,%]/g, ""));
+    const y = parseFloat(String(b).replace(/[,%]/g, ""));
+    if (numbers.test(a) && numbers.test(b) && !Number.isNaN(x) && !Number.isNaN(y)) return x - y;
+    if (a === "") return b === "" ? 0 : 1;
+    if (b === "") return -1;
+    return String(a).localeCompare(String(b), undefined, { numeric: true });
+  }
+
+  // Frames: any figure showing an image, video, chart, or embedded page can expand in place into a large overlay,
+  // with side handles for its width, or open in its own tab. The figure is restyled, never moved: moving an iframe
+  // reloads it. Figures built with the player-frame markup bring their own toolbar.
+  const MEDIA = "img, video, svg, iframe, canvas, .chart";
+  const ICON = {
+    expand: "M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4",
+    shrink: "M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4",
+    tab: "M9 2h5v5M14 2 7.5 8.5M12 9.5V14H2V4h4.5",
+  };
+  function icon(path, className) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("aria-hidden", "true");
+    if (className) svg.setAttribute("class", className);
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    line.setAttribute("d", path);
+    svg.appendChild(line);
+    return svg;
+  }
+
+  function frames() {
+    let backdrop = document.querySelector(".pf-backdrop");
+    if (!backdrop) {
+      backdrop = el("div", { class: "pf-backdrop", "aria-hidden": "true" });
+      document.body.appendChild(backdrop);
+    }
+    let open = null;
+
+    function clamp(width) {
+      const max = window.innerWidth * 0.98;
+      return Math.max(Math.min(420, max), Math.min(max, width));
+    }
+    function readout(figure) {
+      const label = figure.querySelector(".pf-width");
+      if (label) label.textContent = `${Math.round(figure.getBoundingClientRect().width)} px`;
+    }
+    function setWidth(figure, width) {
+      if (width) figure.style.setProperty("--pf-w", `${clamp(width)}px`);
+      else figure.style.removeProperty("--pf-w");
+      readout(figure);
+    }
+    function label(figure, expanded) {
+      const button = figure.querySelector("[data-pf=expand]");
+      if (!button) return;
+      button.setAttribute("aria-expanded", expanded ? "true" : "false");
+      button.title = expanded ? "Shrink (Esc)" : "Expand";
+      button.setAttribute("aria-label", button.title);
+    }
+    function setOpen(figure) {
+      if (open) {
+        open.classList.remove("expanded");
+        open.style.removeProperty("--pf-w");
+        label(open, false);
+      }
+      open = figure;
+      if (figure) {
+        figure.classList.add("expanded");
+        setWidth(figure, parseInt(stored(WIDTH_KEY) || "", 10) || 0);
+        label(figure, true);
+        const button = figure.querySelector("[data-pf=expand]");
+        if (button) button.focus();
+      }
+      backdrop.classList.toggle("on", !!figure);
+      document.body.classList.toggle("pf-open", !!figure);
+    }
+
+    function openInTab(figure) {
+      const inline = figure.querySelector("canvas, .chart, svg:not(.pf-tools svg)");
+      const media = figure.querySelector("iframe, video, img");
+      if (media && !inline) {
+        const source = media.currentSrc || media.src;
+        if (source) return window.open(source, "_blank", "noopener");
+      }
+      // Inline content, such as a chart or a diagram: a standalone page with this page's styles.
+      const copy = figure.cloneNode(true);
+      copy.classList.remove("expanded");
+      copy.querySelectorAll(".pf-tools, .pf-handle, .pf-bar").forEach((node) => {
+        node.remove();
+      });
+      const styles = Array.prototype.map.call(document.querySelectorAll("style"), (s) => s.textContent).join("\n");
+      const page =
+        '<!doctype html><meta charset="utf-8"><title>' +
+        document.title +
+        "</title><style>" +
+        styles +
+        '</style><main style="display:block;max-width:none">' +
+        copy.outerHTML +
+        "</main>";
+      window.open(URL.createObjectURL(new Blob([page], { type: "text/html" })), "_blank", "noopener");
+    }
+
+    function toolbar(figure) {
+      const tools = el("div", { class: "pf-tools float" });
+      const expand = el(
+        "button",
+        { type: "button", "data-pf": "expand", "aria-expanded": "false", title: "Expand", "aria-label": "Expand" },
+        [icon(ICON.expand, "pf-expand"), icon(ICON.shrink, "pf-shrink")],
+      );
+      const tab = el("button", { type: "button", title: "Open in its own tab", "aria-label": "Open in its own tab" }, [
+        icon(ICON.tab),
+      ]);
+      tab.addEventListener("click", () => {
+        openInTab(figure);
+      });
+      tools.appendChild(el("span", { class: "pf-width", "aria-live": "polite" }));
+      tools.appendChild(expand);
+      tools.appendChild(tab);
+      figure.insertBefore(tools, figure.firstChild);
+      ["l", "r"].forEach((side) => {
+        figure.appendChild(
+          el("button", {
+            type: "button",
+            class: `pf-handle ${side}`,
+            title: "Drag to change the width (double-click: full width)",
+            "aria-label": "Width (arrow keys)",
+          }),
+        );
+      });
+    }
+
+    function bind(figure) {
+      figure.classList.add("frame");
+      if (!figure.querySelector("[data-pf=expand]")) toolbar(figure);
+      figure.querySelector("[data-pf=expand]").addEventListener("click", () => {
+        setOpen(open === figure ? null : figure);
+      });
+      figure.querySelectorAll(".pf-handle").forEach((handle) => {
+        const left = handle.classList.contains("l");
+        handle.addEventListener("pointerdown", (event) => {
+          event.preventDefault();
+          handle.setPointerCapture(event.pointerId);
+          figure.classList.add("dragging");
+          document.body.classList.add("pf-dragging");
+        });
+        handle.addEventListener("pointermove", (event) => {
+          if (!handle.hasPointerCapture(event.pointerId)) return;
+          // The frame is centered: its width is twice the pointer's distance from the middle.
+          setWidth(figure, 2 * Math.abs(event.clientX - window.innerWidth / 2));
+        });
+        function end(event) {
+          if (!handle.hasPointerCapture(event.pointerId)) return;
+          handle.releasePointerCapture(event.pointerId);
+          figure.classList.remove("dragging");
+          document.body.classList.remove("pf-dragging");
+          store(WIDTH_KEY, String(Math.round(figure.getBoundingClientRect().width)));
+        }
+        handle.addEventListener("pointerup", end);
+        handle.addEventListener("pointercancel", end);
+        handle.addEventListener("dblclick", () => {
+          setWidth(figure, 0);
+          store(WIDTH_KEY, null);
+        });
+        handle.addEventListener("keydown", (event) => {
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          event.preventDefault();
+          const step = event.shiftKey ? 160 : 40;
+          const wider = (event.key === "ArrowRight") !== left;
+          setWidth(figure, figure.getBoundingClientRect().width + (wider ? step : -step));
+          store(WIDTH_KEY, String(Math.round(figure.getBoundingClientRect().width)));
+        });
+      });
+    }
+
+    document.querySelectorAll("main figure").forEach((figure) => {
+      if (figure.classList.contains("no-frame") || figure.parentElement.closest("figure")) return;
+      if (figure.classList.contains("player") || figure.querySelector(MEDIA)) bind(figure);
+    });
+    backdrop.addEventListener("click", () => {
+      setOpen(null);
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && open) setOpen(null);
+    });
+    window.addEventListener("resize", () => {
+      if (open) setWidth(open, parseInt(stored(WIDTH_KEY) || "", 10) || 0);
+    });
+  }
+
+  function init() {
+    byline();
+    codeBlocks();
+    sortableTables();
+    frames();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();
+</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Literata:opsz,wght@7..72,600&family=Source+Sans+3:wght@400;600&display=swap">
+<style>
+/* Bunko house theme: the page's structure and behavior. Colors and fonts come from the style (see
+   styles/house/style.css): --paper, --card, --ink, --muted, --line, --accent, --accent-soft, --warm, --on-color,
+   the semantic --good, --info, --warn, --bad, --neutral, and the fonts --display, --body, --mono. The older
+   names below (--fg-c, --bg-c, --fade-c, --abs-c, --notify) are aliases for the semantic colors. */
+:root {
+  --fg-c: var(--good);
+  --bg-c: var(--info);
+  --fade-c: var(--warn);
+  --abs-c: var(--neutral);
+  --notify: var(--bad);
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 17px / 1.6 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 32px 80px;
+}
+.wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 40px;
+}
+@media (max-width: 900px) {
+  .wrap {
+    grid-template-columns: 1fr;
+  }
+  nav.toc {
+    position: static;
+    max-height: none;
+  }
+}
+nav.toc {
+  position: sticky;
+  top: max(16px, env(safe-area-inset-top, 0px));
+  align-self: start;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  font-size: 14.5px;
+}
+nav.toc ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 2px;
+}
+nav.toc a {
+  color: var(--muted);
+  text-decoration: none;
+  display: block;
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+nav.toc a:hover,
+nav.toc a:focus-visible {
+  background: var(--accent-soft);
+  color: var(--ink);
+  outline: none;
+}
+nav.toc .num {
+  font: 600 12px var(--mono);
+  color: var(--accent);
+  margin-right: 6px;
+}
+main {
+  min-width: 0;
+  display: grid;
+  gap: 56px;
+}
+header h1 {
+  font: 600 40px / 1.15 var(--display);
+  margin: 0 0 10px;
+  text-wrap: balance;
+}
+header p {
+  color: var(--muted);
+  max-width: 68ch;
+  margin: 0;
+}
+section.lesson {
+  min-width: 0;
+}
+.kicker {
+  font: 600 12px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+h2 {
+  font: 600 28px / 1.2 var(--display);
+  margin: 4px 0 14px;
+  text-wrap: balance;
+}
+h3 {
+  font: 600 19px / 1.3 var(--display);
+  margin: 26px 0 8px;
+}
+p {
+  max-width: 70ch;
+  margin: 0 0 12px;
+}
+ul,
+ol.steps {
+  max-width: 70ch;
+  margin: 0 0 12px;
+  padding-left: 22px;
+}
+li {
+  margin: 3px 0;
+}
+code {
+  font: 14px var(--mono);
+  background: var(--accent-soft);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.analogy {
+  border-left: 4px solid var(--accent);
+  background: var(--card);
+  padding: 12px 16px;
+  border-radius: 0 6px 6px 0;
+  max-width: 72ch;
+  margin: 14px 0;
+}
+.analogy b:first-child {
+  font: 600 12px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+  display: block;
+  margin-bottom: 2px;
+}
+.code-ref {
+  font-size: 14px;
+  color: var(--muted);
+  max-width: 72ch;
+}
+.takeaway {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 12px 16px;
+  max-width: 72ch;
+  margin: 16px 0;
+}
+.takeaway b:first-child {
+  display: block;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--notify);
+  margin-bottom: 2px;
+}
+figure {
+  margin: 18px 0;
+  min-width: 0;
+}
+figcaption {
+  font-size: 14.5px;
+  color: var(--muted);
+  max-width: 76ch;
+  margin-top: 8px;
+}
+figure.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+figure.pair figcaption {
+  grid-column: 1 / -1;
+}
+@media (max-width: 700px) {
+  figure.pair {
+    grid-template-columns: 1fr;
+  }
+}
+.cap-top {
+  font: 600 12px var(--mono);
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+svg.shot {
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+  display: block;
+  background: #000;
+}
+svg text.lbl {
+  font: 600 10.5px var(--mono);
+  fill: var(--on-color);
+  text-anchor: start;
+}
+svg.chart,
+svg.diagram {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+svg text {
+  fill: var(--ink);
+  font: 13px var(--body);
+}
+/* Centred unless the text or a group around it sets text-anchor. */
+svg text:not([text-anchor]):not([text-anchor] text) {
+  text-anchor: middle;
+}
+svg text.sub {
+  fill: var(--muted);
+  font-size: 11.5px;
+}
+svg text.on {
+  fill: var(--on-color);
+  opacity: 0.9;
+}
+svg text.h {
+  font: 600 14px var(--body);
+}
+svg text.axis {
+  fill: var(--muted);
+  font: 11px var(--mono);
+}
+svg text.small {
+  font-size: 9.5px;
+}
+svg .grid {
+  stroke: var(--line);
+}
+svg .mark {
+  stroke: var(--notify);
+  stroke-dasharray: 4 3;
+}
+svg .warm {
+  fill: var(--warm);
+}
+svg .stage rect {
+  fill: var(--card);
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+svg .stage.hl rect {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+}
+svg .stage.out rect {
+  fill: var(--notify);
+  stroke: var(--notify);
+}
+svg .stage.out text {
+  fill: var(--on-color);
+  font-weight: 600;
+}
+svg .panel {
+  fill: var(--paper);
+  stroke: var(--line);
+}
+svg .res-fg {
+  fill: var(--fg-c);
+}
+svg .res-bg {
+  fill: var(--bg-c);
+}
+svg .res-fade {
+  fill: var(--fade-c);
+}
+svg .res-fg + text,
+svg .res-bg + text,
+svg .res-fade + text,
+svg .res-fade + text + text {
+  fill: var(--on-color);
+  font-weight: 600;
+}
+svg .st-fg {
+  fill: var(--fg-c);
+}
+svg .st-bg {
+  fill: var(--bg-c);
+}
+svg .st-fade {
+  fill: var(--fade-c);
+}
+svg .st-abs {
+  fill: var(--abs-c);
+}
+svg circle + text,
+svg circle + text + text,
+svg circle + text + text + text {
+  fill: var(--on-color);
+}
+svg polyline {
+  fill: none;
+  stroke-width: 2;
+}
+.s-in {
+  stroke: var(--muted);
+  stroke-dasharray: 5 4;
+}
+.s-m {
+  stroke: var(--bg-c);
+}
+.s-v {
+  stroke: var(--fade-c);
+}
+.s-d {
+  stroke: var(--notify);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 13.5px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.legend i {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: baseline;
+}
+.legend i.ln {
+  height: 0;
+  border-top: 2px solid var(--ink);
+  width: 18px;
+  vertical-align: middle;
+}
+.legend i.ln.s-in {
+  border-top: 2px dashed var(--muted);
+}
+.legend i.ln.s-m {
+  border-color: var(--bg-c);
+}
+.legend i.ln.s-v {
+  border-color: var(--fade-c);
+}
+.legend i.ln.s-d {
+  border-color: var(--notify);
+}
+.meta {
+  font: 12.5px var(--mono);
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+table.data {
+  border-collapse: collapse;
+  font-size: 14.5px;
+  font-variant-numeric: tabular-nums;
+  margin: 8px 0;
+}
+table.data th,
+table.data td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+  vertical-align: top;
+}
+table.data th {
+  font: 600 12px var(--mono);
+  color: var(--muted);
+}
+table.data td.num {
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 13.5px;
+}
+table.data td.wrap {
+  white-space: normal;
+  min-width: 240px;
+  display: table-cell;
+} /* td.wrap must not pick up the .wrap page grid */
+.bar {
+  display: inline-block;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: middle;
+  opacity: 0.85;
+}
+.fgb {
+  background: var(--fg-c);
+}
+.bgb {
+  background: var(--bg-c);
+}
+.fab {
+  background: var(--fade-c);
+}
+.abb {
+  background: var(--abs-c);
+}
+.clb {
+  background: var(--accent);
+}
+.muted {
+  color: var(--muted);
+}
+a {
+  color: var(--accent);
+}
+figure.vid video {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 6px;
+  background: #000;
+  border: 1px solid var(--line);
+}
+figure.vid .cap-top {
+  color: var(--accent);
+}
+/* Frames: figures that expand in place into a large overlay, with side handles for the width. script.js adds the
+   tools to any figure with media; figure.player (an embedded player) brings its own toolbar. */
+figure.frame {
+  position: relative;
+}
+figure.player .pf-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+figure.player .pf-bar .cap-top {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pf-tools {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.pf-tools.float {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+figure.frame:hover > .pf-tools.float,
+figure.frame:focus-within > .pf-tools.float,
+figure.frame.expanded > .pf-tools.float {
+  opacity: 1;
+}
+.pf-tools button,
+.pf-tools a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--card);
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0;
+}
+.pf-tools button:hover,
+.pf-tools a:hover,
+.pf-tools :focus-visible {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  outline: none;
+}
+.pf-tools svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+figure.frame .pf-shrink,
+figure.frame .pf-width,
+figure.frame .pf-handle {
+  display: none;
+}
+figure.player iframe {
+  width: 100%;
+  height: 730px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  display: block;
+}
+@media (max-width: 700px) {
+  figure.player iframe {
+    height: 640px;
+  }
+}
+figure.frame.expanded {
+  position: fixed;
+  top: 3vh;
+  bottom: 3vh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: var(--pf-w, 95vw);
+  max-width: 98vw;
+  min-width: min(420px, 98vw);
+  z-index: 20;
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: auto;
+}
+figure.frame.expanded > img,
+figure.frame.expanded > video,
+figure.frame.expanded > svg,
+figure.frame.expanded > canvas,
+figure.frame.expanded > iframe,
+figure.frame.expanded > .chart {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+}
+figure.frame.expanded > iframe {
+  height: auto;
+}
+figure.frame.expanded > .pf-tools.float {
+  position: static;
+  align-self: flex-end;
+  margin-bottom: 6px;
+}
+figure.player.expanded figcaption {
+  display: none;
+}
+figure.frame.expanded .pf-expand {
+  display: none;
+}
+figure.frame.expanded .pf-shrink {
+  display: block;
+}
+figure.frame.expanded .pf-width {
+  display: inline;
+  font: 12px var(--mono);
+  color: var(--muted);
+  margin-right: 4px;
+}
+figure.frame.expanded .pf-handle {
+  display: block;
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 64px;
+  margin-top: -32px;
+  border-radius: 4px;
+  background: var(--line);
+  border: 0;
+  padding: 0;
+  cursor: ew-resize;
+  touch-action: none;
+}
+figure.frame .pf-handle.l {
+  left: -4px;
+}
+figure.frame .pf-handle.r {
+  right: -4px;
+}
+figure.frame .pf-handle:hover,
+figure.frame .pf-handle:focus-visible,
+figure.frame.dragging .pf-handle {
+  background: var(--accent);
+  outline: none;
+}
+figure.frame.dragging iframe {
+  pointer-events: none;
+}
+.pf-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+  background: rgba(10, 14, 16, 0.55);
+  display: none;
+}
+.pf-backdrop.on {
+  display: block;
+}
+body.pf-open {
+  overflow: hidden;
+}
+body.pf-dragging {
+  cursor: ew-resize;
+  user-select: none;
+}
+/* "How this was made": provenance, collapsed by default. */
+details.provenance {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  font-size: 14.5px;
+  color: var(--muted);
+  max-width: 76ch;
+}
+details.provenance summary {
+  cursor: pointer;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+details.provenance summary:hover {
+  color: var(--accent);
+}
+details.provenance dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 12px 0 0;
+}
+details.provenance dt {
+  font: 600 12.5px var(--mono);
+  color: var(--muted);
+}
+details.provenance dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+details.provenance code {
+  font-size: 13px;
+}
+
+/* Byline: status badge, updated date, light/dark switch. Filled in by script.js from the bunko: meta tags. */
+header .byline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  font: 13px var(--mono);
+  color: var(--muted);
+}
+header .byline:empty {
+  display: none;
+}
+.status {
+  font: 600 11px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.status.draft {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+.status.final {
+  color: var(--good);
+  border-color: var(--good);
+}
+.theme-switch {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  cursor: pointer;
+  background: linear-gradient(135deg, var(--paper) 50%, var(--ink) 50%);
+}
+.theme-switch:hover,
+.theme-switch:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+/* Code blocks. */
+pre {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 12px 0;
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: 13.5px / 1.5 var(--mono);
+}
+pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+pre .copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  font: 12px var(--mono);
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+pre:hover .copy,
+pre .copy:focus-visible {
+  opacity: 1;
+}
+
+/* Callouts. The first <b> is the label: Note, Careful, Good news, Problem. */
+.note,
+.warn,
+.good,
+.bad {
+  border-left: 4px solid var(--info);
+  background: var(--card);
+  padding: 12px 16px;
+  border-radius: 0 6px 6px 0;
+  max-width: 72ch;
+  margin: 14px 0;
+}
+.warn {
+  border-left-color: var(--warn);
+}
+.good {
+  border-left-color: var(--good);
+}
+.bad {
+  border-left-color: var(--bad);
+}
+.note b:first-child,
+.warn b:first-child,
+.good b:first-child,
+.bad b:first-child {
+  display: block;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+  color: var(--info);
+}
+.warn b:first-child {
+  color: var(--warn);
+}
+.good b:first-child {
+  color: var(--good);
+}
+.bad b:first-child {
+  color: var(--bad);
+}
+
+/* Sortable data tables (script.js): click a header to sort. */
+table.data th[aria-sort] {
+  cursor: pointer;
+  user-select: none;
+}
+table.data th[aria-sort]:hover {
+  color: var(--ink);
+}
+table.data th[aria-sort="ascending"]::after {
+  content: " \2191";
+}
+table.data th[aria-sort="descending"]::after {
+  content: " \2193";
+}
+
+/* Print, and Save as PDF: one clean column, light colors, nothing interactive. */
+@media print {
+  :root {
+    --paper: #fff;
+    --card: #fff;
+    color-scheme: light;
+  }
+  body {
+    padding: 0;
+    font-size: 11pt;
+    background: #fff;
+  }
+  .wrap {
+    display: block;
+    max-width: none;
+  }
+  nav.toc,
+  .pf-tools,
+  .pf-handle,
+  .theme-switch,
+  pre .copy,
+  .pf-backdrop {
+    display: none;
+  }
+  main {
+    gap: 28px;
+  }
+  figure,
+  table,
+  pre,
+  .takeaway,
+  .analogy,
+  .note,
+  .warn,
+  .good,
+  .bad {
+    break-inside: avoid;
+  }
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+  a {
+    color: inherit;
+  }
+  figure.player iframe {
+    height: 420px;
+  }
+}
+/* style: house */
+/* The house style: Bunko's colors and fonts, as tokens every theme uses. A style sets these and nothing else.
+   Light values on :root; dark ones only on screen, so printing always uses the light colors. */
+:root {
+  --paper: #f7f6f2;
+  --card: #ffffff;
+  --ink: #1f2a2e;
+  --muted: #66727a;
+  --line: #dcdcd4;
+  --accent: #0f6e73;
+  --accent-soft: #e2efee;
+  --good: #2e9e57;
+  --info: #3a6fb0;
+  --warn: #d08a1e;
+  --neutral: #9aa3a8;
+  --bad: #c2412d;
+  --warm: #ece9df;
+  --on-color: #ffffff; /* text drawn on colored marks */
+  --display: "Literata", Georgia, serif;
+  --body: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #15191b;
+    --card: #1c2124;
+    --ink: #e6e8e6;
+    --muted: #9aa5ab;
+    --line: #30373b;
+    --accent: #5fc0c4;
+    --accent-soft: #1d3335;
+    --good: #4cc27a;
+    --info: #6b9fe0;
+    --warn: #e3a64a;
+    --neutral: #7d878c;
+    --bad: #f07a64;
+    --warm: #23292c;
+    color-scheme: dark;
+  }
+}
+@media screen {
+  :root[data-theme="dark"] {
+    --paper: #15191b;
+    --card: #1c2124;
+    --ink: #e6e8e6;
+    --muted: #9aa5ab;
+    --line: #30373b;
+    --accent: #5fc0c4;
+    --accent-soft: #1d3335;
+    --good: #4cc27a;
+    --info: #6b9fe0;
+    --warn: #e3a64a;
+    --neutral: #7d878c;
+    --bad: #f07a64;
+    --warm: #23292c;
+    color-scheme: dark;
+  }
+}
+</style>
+<!-- /bunko:theme -->
+<style>
+/* Document-specific: arrows in diagrams. */
+svg .flow { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+svg marker path { fill: var(--muted); }
+</style>
+<div class="wrap" id="top">
+  <nav class="toc" aria-label="Contents"><ol>
+<!-- bunko:contents -->
+<li><a href="#the-short-version"><span class="num">01</span>The short version</a></li>
+<li><a href="#why-it-matters"><span class="num">02</span>Why it matters</a></li>
+<li><a href="#how-it-works"><span class="num">03</span>How it works</a></li>
+<li><a href="#worked-example"><span class="num">04</span>Worked example</a></li>
+<li><a href="#common-pitfalls"><span class="num">05</span>Common pitfalls</a></li>
+<li><a href="#takeaways"><span class="num">06</span>Takeaways</a></li>
+<!-- /bunko:contents -->
+  </ol></nav>
+  <main>
+    <header><div class="kicker">Kibitz · explainer</div><h1>A tour of the Kibitz repo</h1><p class="byline">Stage 1 · December 2026</p><p>Kibitz is a phone web app that shows IMDb and Rotten Tomatoes scores for whatever is on your TV, and a hands-on lab for system design and deployment. This tour maps the repository for someone new: what lives where, how the code is layered, which commands to run, and how a change travels from a laptop to <code>main</code>, following one real change all the way.</p></header>
+<section class="lesson" id="the-short-version"><div class="kicker">01</div><h2>The short version</h2>
+<p>One repository, four parts:</p>
+<ul>
+<li><b><code>backend/</code></b>: the Python service (FastAPI, Python 3.12, managed with <code>uv</code>), with its tests.</li>
+<li><b><code>docs/</code></b>: the Markdown source of truth (vision, roadmap, architecture, decision records, experiment records).</li>
+<li><b><code>lab/</code></b>: recognition experiments, each in a dated folder.</li>
+<li><b><code>reports/</code></b>: HTML documents like this one.</li>
+</ul>
+<p>Every change goes through the same path: a branch, a pull request, three required automated checks, then a squash merge into <code>main</code>.</p>
+<div class="scroll"><table class="data">
+<thead><tr><th>Part of the repo</th><th>Files</th><th>Lines</th></tr></thead>
+<tbody>
+<tr><td>Application code (<code>backend/src</code>)</td><td class="num">22</td><td class="num">1,036</td></tr>
+<tr><td>Tests (86 tests: 46 unit, 40 integration, plus a real-data check)</td><td class="num">13</td><td class="num">880</td></tr>
+<tr><td>Docs (<code>docs/</code>)</td><td class="num">17</td><td class="num">1,569</td></tr>
+<tr><td>Everything tracked</td><td class="num">83</td><td class="num">–</td></tr>
+</tbody></table></div>
+<div class="takeaway"><b>Takeaway</b>There are more lines of documentation than of application code, by design: every significant decision is written down with its reasons, so the repo explains itself.</div>
+</section>
+<section class="lesson" id="why-it-matters"><div class="kicker">02</div><h2>Why it matters</h2>
+<p>Kibitz has two goals: a product a few friends use, and a portfolio of engineering practice (deployment, scaling, model serving) that can be explained in an interview. The structure serves both:</p>
+<ul>
+<li><b>Easy to change:</b> the core logic is pure code with no I/O, so it can be tested in milliseconds and tuned safely.</li>
+<li><b>Easy to split later:</b> it's a <i>modular monolith</i>, one deployable app with strict internal boundaries, so parts with different scaling needs (say, GPU recognition) can become separate services without a rewrite.</li>
+<li><b>Easy to explain:</b> decisions live in numbered records with their alternatives and measurements, not in someone's memory.</li>
+</ul>
+<div class="analogy"><b>Analogy</b>Think of a well-run workshop. Tools hang on a labelled pegboard (one <code>just</code> command for each common task), every machine has a guard (automated checks at each step), and a logbook records why each jig was built the way it was (<code>docs/decisions/</code>). A newcomer can work safely on day one.</div>
+</section>
+<section class="lesson" id="how-it-works"><div class="kicker">03</div><h2>How it works</h2>
+<h3>What lives where</h3>
+<figure>
+<svg class="diagram" viewBox="0 0 760 380" role="img" aria-label="Map of the Kibitz repository: backend with source layers and tests, docs, lab, reports, GitHub workflows, Claude Code settings and root configuration files.">
+<rect class="panel" x="20" y="20" width="350" height="240" rx="8"/>
+<text x="36" y="42" class="h" text-anchor="start">backend/ · the FastAPI service</text>
+<g class="stage"><rect x="36" y="56" width="150" height="40" rx="6"/><text x="111" y="73">api/</text><text x="111" y="88" class="sub">routes, schemas, errors</text></g>
+<g class="stage"><rect x="204" y="56" width="150" height="40" rx="6"/><text x="279" y="73">services/</text><text x="279" y="88" class="sub">LookupService</text></g>
+<g class="stage hl"><rect x="36" y="106" width="150" height="40" rx="6"/><text x="111" y="123">domain/</text><text x="111" y="138" class="sub">normalize, matching (pure)</text></g>
+<g class="stage"><rect x="204" y="106" width="150" height="40" rx="6"/><text x="279" y="123">ports.py</text><text x="279" y="138" class="sub">interfaces (Protocols)</text></g>
+<g class="stage"><rect x="36" y="156" width="150" height="40" rx="6"/><text x="111" y="173">adapters/</text><text x="111" y="188" class="sub">SQLite title index</text></g>
+<g class="stage"><rect x="204" y="156" width="150" height="40" rx="6"/><text x="279" y="173">indexing/</text><text x="279" y="188" class="sub">builds the IMDb index</text></g>
+<g class="stage"><rect x="36" y="206" width="318" height="40" rx="6"/><text x="195" y="223">tests/</text><text x="195" y="238" class="sub">unit · integration · eval on the real index</text></g>
+<rect class="panel" x="390" y="20" width="350" height="130" rx="8"/>
+<text x="406" y="42" class="h" text-anchor="start">docs/ · Markdown source of truth</text>
+<text x="406" y="68" text-anchor="start">vision · roadmap · architecture</text>
+<text x="406" y="90" text-anchor="start">engineering guide · platform and budget</text>
+<text x="406" y="112" text-anchor="start">decisions/ (5 ADRs) · experiments/</text>
+<text x="406" y="134" text-anchor="start" class="sub">archive/: the original spec and guide</text>
+<rect class="panel" x="390" y="165" width="170" height="95" rx="8"/>
+<text x="406" y="187" class="h" text-anchor="start">lab/</text>
+<text x="406" y="211" text-anchor="start">recognition experiments</text>
+<text x="406" y="233" text-anchor="start" class="sub">experiments/ (dated)</text>
+<rect class="panel" x="570" y="165" width="170" height="95" rx="8"/>
+<text x="586" y="187" class="h" text-anchor="start">reports/</text>
+<text x="586" y="211" text-anchor="start">HTML documents</text>
+<text x="586" y="233" text-anchor="start" class="sub">build/ · assets/ · notes/</text>
+<rect class="panel" x="20" y="280" width="230" height="80" rx="8"/>
+<text x="36" y="302" class="h" text-anchor="start">.github/</text>
+<text x="36" y="324" text-anchor="start">ci.yml · title-index.yml</text>
+<text x="36" y="344" text-anchor="start" class="sub">dependabot.yml · PR template</text>
+<rect class="panel" x="265" y="280" width="230" height="80" rx="8"/>
+<text x="281" y="302" class="h" text-anchor="start">.claude/ + CLAUDE.md</text>
+<text x="281" y="324" text-anchor="start">rules for the AI assistant</text>
+<text x="281" y="344" text-anchor="start" class="sub">hooks: format, guard .env and pip</text>
+<rect class="panel" x="510" y="280" width="230" height="80" rx="8"/>
+<text x="526" y="302" class="h" text-anchor="start">root config</text>
+<text x="526" y="324" text-anchor="start">justfile · Dockerfile · compose.yaml</text>
+<text x="526" y="344" text-anchor="start" class="sub">.pre-commit-config.yaml · .bunko/</text>
+</svg>
+<figcaption>The app is one Python package with inward-pointing layers; everything around it (docs, lab, reports, automation) supports changing it safely.</figcaption>
+</figure>
+<p>Inside <code>backend/src/kibitz</code>, dependencies only point inward: <b>api</b> → <b>services</b> → <b>domain</b>. Adapters implement the small interfaces in <code>ports.py</code>, and <code>main.py</code> is the only file that wires concrete pieces together. That rule is what lets tests swap in fakes, and lets a future Postgres index replace SQLite without touching the matching logic. For how the matching itself works, see <a href="how-kibitz-works.html">How Kibitz works</a>.</p>
+<figure>
+<svg class="chart" viewBox="0 0 760 262" role="img" aria-label="Lines per area: docs 1,569; application code 1,036; tests 880; reports 534; root config 469; .github 148; .claude 74; lab 48.">
+<line class="grid" x1="200" y1="10" x2="200" y2="236"/><line class="grid" x1="350" y1="10" x2="350" y2="236"/><line class="grid" x1="500" y1="10" x2="500" y2="236"/><line class="grid" x1="650" y1="10" x2="650" y2="236"/>
+<text x="200" y="252" class="axis">0</text><text x="350" y="252" class="axis">500</text><text x="500" y="252" class="axis">1,000</text><text x="650" y="252" class="axis">1,500 lines</text>
+<text x="190" y="30" text-anchor="end">docs/</text><rect class="st-fade" x="200" y="16" width="470.7" height="20" rx="2"/><text x="677" y="30" text-anchor="start">1,569</text>
+<text x="190" y="58" text-anchor="end">application code</text><rect class="st-bg" x="200" y="44" width="310.8" height="20" rx="2"/><text x="517" y="58" text-anchor="start">1,036</text>
+<text x="190" y="86" text-anchor="end">tests</text><rect class="st-fg" x="200" y="72" width="264" height="20" rx="2"/><text x="470" y="86" text-anchor="start">880</text>
+<text x="190" y="114" text-anchor="end">reports/ (excl. HTML)</text><rect class="st-abs" x="200" y="100" width="160.2" height="20" rx="2"/><text x="367" y="114" text-anchor="start">534</text>
+<text x="190" y="142" text-anchor="end">root config</text><rect class="st-abs" x="200" y="128" width="140.7" height="20" rx="2"/><text x="347" y="142" text-anchor="start">469</text>
+<text x="190" y="170" text-anchor="end">.github/</text><rect class="st-abs" x="200" y="156" width="44.4" height="20" rx="2"/><text x="251" y="170" text-anchor="start">148</text>
+<text x="190" y="198" text-anchor="end">.claude/</text><rect class="st-abs" x="200" y="184" width="22.2" height="20" rx="2"/><text x="229" y="198" text-anchor="start">74</text>
+<text x="190" y="226" text-anchor="end">lab/</text><rect class="st-abs" x="200" y="212" width="14.4" height="20" rx="2"/><text x="221" y="226" text-anchor="start">48</text>
+</svg>
+<figcaption>Docs outweigh application code, and tests nearly match it: most of the effort goes into explaining and verifying the code, not just writing it.</figcaption>
+</figure>
+
+<h3>The commands you'll use</h3>
+<p>Every common task is one <code>just</code> command (<code>just</code> is a small command runner; run <code>just</code> alone to list them all):</p>
+<div class="scroll"><table class="data">
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>just setup</code></td><td>Install Python dependencies and the git hooks (first time only)</td></tr>
+<tr><td><code>just dev</code></td><td>Run the API with auto-reload; interactive docs at <code>/docs</code></td></tr>
+<tr><td><code>just test</code></td><td>Unit and integration tests with coverage (no network allowed)</td></tr>
+<tr><td><code>just lint</code> / <code>just fix</code></td><td>Lint, format and type-check / auto-fix what can be fixed</td></tr>
+<tr><td><code>just ci</code></td><td>Exactly what CI runs: lint, tests, Docker build</td></tr>
+<tr><td><code>just build-index</code></td><td>Download IMDb's datasets and build the title index (~1 minute)</td></tr>
+<tr><td><code>just eval-lookup</code></td><td>Accuracy and speed of lookups on the real index</td></tr>
+<tr><td><code>just lookup "title"</code></td><td>Ask the running server for one title</td></tr>
+<tr><td><code>just up</code></td><td>Run the production image locally with Docker Compose</td></tr>
+</tbody></table></div>
+
+<h3>The safety nets</h3>
+<p>Checks run at several points, each catching problems earlier and more cheaply than the next:</p>
+<div class="scroll"><table class="data">
+<thead><tr><th>When</th><th>What runs</th><th>What it catches</th></tr></thead>
+<tbody>
+<tr><td>Each AI edit</td><td>Claude Code hooks</td><td>Formats Python; blocks reading <code>.env</code>, <code>pip install</code>, deleting <code>data/</code></td></tr>
+<tr><td><code>git commit</code></td><td>pre-commit hooks</td><td>Formatting, lint, broken YAML/TOML, large files, leaked secrets (gitleaks), a stale lockfile</td></tr>
+<tr><td><code>git push</code></td><td>pre-push hook</td><td>Type errors (Pyright)</td></tr>
+<tr><td>Every pull request</td><td>GitHub Actions <code>ci.yml</code></td><td>The same checks on a clean machine, the full test suite, and the Docker image build</td></tr>
+<tr><td>Merging</td><td>Ruleset on <code>main</code></td><td>Nothing merges unless all three CI checks pass; no direct pushes or force pushes</td></tr>
+<tr><td>Every night</td><td><code>title-index.yml</code></td><td>IMDb's data still parses, the index passes its sanity checks, and lookup accuracy hasn't dropped</td></tr>
+<tr><td>Every week</td><td>Dependabot</td><td>Outdated or vulnerable dependencies, as pull requests that go through CI</td></tr>
+</tbody></table></div>
+</section>
+<section class="lesson" id="worked-example"><div class="kicker">04</div><h2>Worked example</h2>
+<p>Here is one real change, pull request #5, followed from discovery to <code>main</code>. It's a good example because the system caught its own bug.</p>
+<figure>
+<svg class="diagram" viewBox="0 0 760 210" role="img" aria-label="Life of pull request 5: nightly run fails, branch, fix and test, commit with hooks, push with type check, pull request with three CI checks, squash merge, nightly re-run passes.">
+<defs><marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z"/></marker></defs>
+<g class="stage out"><rect x="10" y="20" width="170" height="56" rx="6"/><text x="95" y="43">Nightly run fails</text><text x="95" y="61" class="on">96,568 &lt; 100,000 titles</text></g>
+<g class="stage"><rect x="200" y="20" width="170" height="56" rx="6"/><text x="285" y="43" class="h">Branch + fix</text><text x="285" y="61" class="sub">fix/index-min-titles</text></g>
+<g class="stage"><rect x="390" y="20" width="170" height="56" rx="6"/><text x="475" y="43" class="h">just ci, locally</text><text x="475" y="61" class="sub">86 tests, lint, Docker</text></g>
+<g class="stage"><rect x="580" y="20" width="170" height="56" rx="6"/><text x="665" y="43" class="h">git commit</text><text x="665" y="61" class="sub">pre-commit hooks pass</text></g>
+<g class="stage"><rect x="10" y="130" width="170" height="56" rx="6"/><text x="95" y="153" class="h">git push</text><text x="95" y="171" class="sub">pre-push: Pyright</text></g>
+<g class="stage"><rect x="200" y="130" width="170" height="56" rx="6"/><text x="285" y="153" class="h">PR #5</text><text x="285" y="171" class="sub">3 CI checks pass</text></g>
+<g class="stage hl"><rect x="390" y="130" width="170" height="56" rx="6"/><text x="475" y="153" class="h">Squash merge</text><text x="475" y="171" class="sub">main @ 893d2ab</text></g>
+<g class="stage"><rect x="580" y="130" width="170" height="56" rx="6"/><text x="665" y="153" class="h">Nightly re-run</text><text x="665" y="171" class="sub">96,589 titles, 0 wrong</text></g>
+<line class="flow" x1="180" y1="48" x2="198" y2="48" marker-end="url(#arr3)"/>
+<line class="flow" x1="370" y1="48" x2="388" y2="48" marker-end="url(#arr3)"/>
+<line class="flow" x1="560" y1="48" x2="578" y2="48" marker-end="url(#arr3)"/>
+<path class="flow" d="M665 76 V103 H95 V128" marker-end="url(#arr3)"/>
+<line class="flow" x1="180" y1="158" x2="198" y2="158" marker-end="url(#arr3)"/>
+<line class="flow" x1="370" y1="158" x2="388" y2="158" marker-end="url(#arr3)"/>
+<line class="flow" x1="560" y1="158" x2="578" y2="158" marker-end="url(#arr3)"/>
+</svg>
+<figcaption>A bug found by automation, fixed on a branch, checked four times on the way, and confirmed by the same automation that found it.</figcaption>
+</figure>
+<ol class="steps">
+<li><b>The problem shows up.</b> The first run of the nightly index build failed with <code>only 96568 titles, expected at least 100000</code>. The build's sanity check had a minimum of 100,000 titles, but a real build has about 96,500. The check did its job: it refused to publish, and the job failed visibly instead of passing quietly.</li>
+<li><b>Branch and fix.</b> On a branch named <code>fix/index-min-titles</code>, the minimum became one named constant (80,000, about 17% below the real count) used by both the build and its command-line entry point. Three tests were added: the command-line build works, the default minimum rejects a too-small build, and the minimum stays below the last measured count.</li>
+<li><b>Check locally.</b> <code>just ci</code> ran everything CI would run. A real build with the default settings passed.</li>
+<li><b>Commit and push.</b> The pre-commit hooks formatted and scanned the change; the pre-push hook type-checked it.</li>
+<li><b>Pull request.</b> PR #5 described what broke and why, and GitHub ran the three required checks: pre-commit hooks, backend (lint, types, tests) and the Docker build. All passed.</li>
+<li><b>Merge.</b> A squash merge put the whole change on <code>main</code> as one commit, <code>893d2ab</code>, titled with the PR's Conventional Commit title.</li>
+<li><b>Confirm.</b> Re-running the nightly job on GitHub built 96,589 titles from that day's data and passed the accuracy check with 0 wrong matches.</li>
+</ol>
+<div class="good"><b>Why this is the point</b>No step needed a human to notice the problem. The sanity check caught the bad assumption, the pipeline made the failure loud, and the same pipeline confirmed the fix.</div>
+</section>
+<section class="lesson" id="common-pitfalls"><div class="kicker">05</div><h2>Common pitfalls</h2>
+<ul>
+<li><b>Installing packages with <code>pip</code>.</b> The project uses <code>uv</code>: <code>uv add package</code> (or <code>uv add --dev</code>) keeps <code>uv.lock</code> exact. A hook blocks <code>pip install</code>.</li>
+<li><b>Pushing straight to <code>main</code>.</b> It's protected: every change needs a pull request with green checks.</li>
+<li><b>Changing matching logic without the real-data check.</b> <code>just test</code> skips it, because CI has no index. After touching normalization, matching or the index build, run <code>just build-index</code> and <code>just eval-lookup</code>; zero wrong matches is a hard rule.</li>
+<li><b>Naming a folder <code>data/</code>.</b> Every folder called <code>data/</code> is gitignored, which is meant for downloaded IMDb files and raw photos. Assets that should be committed go in folders like <code>reports/assets/</code>.</li>
+<li><b>Forgetting the repo is public.</b> No secrets (they live in an ignored <code>.env</code>), no personal email addresses (commits use a GitHub no-reply address), and no copies of IMDb's data: the nightly job deliberately doesn't upload the index.</li>
+<li><b>Code and docs drifting apart.</b> Docs change in the same pull request as the code they describe, and decisions get a short record in <code>docs/decisions/</code>.</li>
+</ul>
+<div class="warn"><b>Heads-up</b>The API's dev server and the local Bunko document server both default to port 8000, so only one can run at a time for now.</div>
+</section>
+<section class="lesson" id="takeaways"><div class="kicker">06</div><h2>Takeaways</h2>
+<ul>
+<li><b>One package, clear layers.</b> Pure logic in <code>domain/</code>, I/O in <code>adapters/</code>, wiring in <code>main.py</code>: easy to test now, easy to split into services later.</li>
+<li><b>One command per task.</b> <code>just</code> is the map; <code>just ci</code> means "what CI will say".</li>
+<li><b>Checks at every step.</b> Hooks, CI, a protected <code>main</code> and a nightly data check catch problems before anyone has to notice them.</li>
+<li><b>Write it down.</b> The roadmap says what's next, decision records say why, and experiment records hold the numbers.</li>
+</ul>
+<h3>Your first hour</h3>
+<pre><code>just setup                  # dependencies + git hooks
+cp .env.example .env        # then edit
+just build-index            # IMDb datasets -> backend/data/imdb.db
+just dev                    # API on http://localhost:8000 (docs at /docs)
+just lookup "stranger thngs"
+just ci                     # before opening a pull request</code></pre>
+<p>Then read the <a href="https://github.com/ivanfarevalo/kibitz/blob/main/docs/roadmap.md">roadmap</a> for what's next, and <a href="how-kibitz-works.html">How Kibitz works</a> for the matching engine in depth.</p>
+</section>
+<!-- bunko:provenance -->
+<details class="provenance"><summary>How this was made</summary>
+<dl>
+<dt>Created</dt><dd>2026-12-04</dd>
+<dt>Folder</dt><dd>Kibitz repo, <code>reports/</code></dd>
+<dt>Code at</dt><dd><code>main</code> @ <code>893d2ab</code>, plus the branch that adds this document (<code>docs/kibitz-explainer</code>)</dd>
+<dt>Files, lines, tests</dt><dd><code>uv run --project backend python reports/build/repo_stats.py</code> → <a href="assets/a-tour-of-the-kibitz-repo/repo-stats.json"><code>assets/a-tour-of-the-kibitz-repo/repo-stats.json</code></a> (git-tracked files only; lockfiles and HTML excluded from line counts; tests from <code>pytest --collect-only</code>)</dd>
+<dt>Worked example</dt><dd>Pull request #5 and the <code>title-index</code> workflow runs on GitHub (<code>gh pr view 5</code>, <code>gh run list --workflow title-index.yml</code>)</dd>
+</dl>
+</details>
+<!-- /bunko:provenance -->
+  </main>
+</div>

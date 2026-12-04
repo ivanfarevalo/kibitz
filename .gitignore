@@ -28,6 +28,7 @@ data/
 # Recognition lab: raw photos/clips live outside git (later: S3)
 lab/data/
 lab/runs/
+lab/experiments/*/runs/
 
 # Terraform (later)
 .terraform/

@@ -1,4 +1,6 @@
 {
+  "experiment_layout": "kibitz-experiment",
+  "experiments": "lab/experiments",
   "layout": "kibitz",
   "layouts": {
     "kibitz": {
@@ -19,6 +21,31 @@
         "reports/build",
         "reports/assets",
         "reports/notes"
+      ]
+    },
+    "kibitz-experiment": {
+      "builders": "report/build",
+      "data": "report/assets",
+      "description": "Kibitz Stage 1 experiment: dated folder with code, configs, inputs, runs, results and its report",
+      "files": {
+        "README.md": "# {name}\n\n**Question:** what this experiment is trying to find out.\n\n**Status:** active, started {date}.\n\n**Headline result:** none yet. Link the main report here when there is one.\n\n## How to rerun\n\n(The commands, in order.)\n\n## Inputs\n\n(Paths, versions, checksums.)\n\n## Code\n\n(Repositories and commits.)\n"
+      },
+      "folder": "{date}_{slug}",
+      "guidelines": "Keep the README's question, status and headline result current, linking the main report. Raw photos, clips and model outputs go in data/ and runs/, which are gitignored: the repo is public and IMDb data must not be redistributed. Commit code, configs, small results (JSON/CSV) and the report. Reports read their numbers from results/ and say which runs they used. Summarise the outcome in docs/experiments/ (Markdown) and link the report.",
+      "places": {
+        "*": "report",
+        "write-up": "notes"
+      },
+      "subdirs": [
+        "src",
+        "configs",
+        "data",
+        "runs",
+        "results",
+        "report",
+        "report/build",
+        "report/assets",
+        "notes"
       ]
     }
   },

@@ -1,0 +1,79 @@
+{
+  "commit": "ff009a2",
+  "tracked_files": 83,
+  "areas": [
+    {
+      "area": "backend/src/kibitz/api",
+      "files": 5,
+      "lines": 190
+    },
+    {
+      "area": "backend/src/kibitz/services",
+      "files": 2,
+      "lines": 32
+    },
+    {
+      "area": "backend/src/kibitz/domain",
+      "files": 5,
+      "lines": 227
+    },
+    {
+      "area": "backend/src/kibitz/adapters",
+      "files": 2,
+      "lines": 112
+    },
+    {
+      "area": "backend/src/kibitz/indexing",
+      "files": 3,
+      "lines": 368
+    },
+    {
+      "area": "backend/src/kibitz (wiring)",
+      "files": 5,
+      "lines": 107
+    },
+    {
+      "area": "backend/tests",
+      "files": 13,
+      "lines": 880
+    },
+    {
+      "area": "docs",
+      "files": 17,
+      "lines": 1569
+    },
+    {
+      "area": "reports",
+      "files": 7,
+      "lines": 534
+    },
+    {
+      "area": ".github",
+      "files": 4,
+      "lines": 148
+    },
+    {
+      "area": ".claude",
+      "files": 5,
+      "lines": 74
+    },
+    {
+      "area": "lab",
+      "files": 1,
+      "lines": 48
+    },
+    {
+      "area": "root files",
+      "files": 14,
+      "lines": 469
+    }
+  ],
+  "tests": {
+    "total": 86,
+    "by_kind": {
+      "integration": 40,
+      "unit": 46
+    }
+  },
+  "commits_on_main": 7
+}

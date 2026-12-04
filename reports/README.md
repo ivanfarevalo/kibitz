@@ -7,6 +7,9 @@ link to it.
 
 ## Reports
 
+- [A tour of the Kibitz repo](a-tour-of-the-kibitz-repo.html) (explainer, 2026-12-04): what
+  lives where, the layers, the commands, the safety nets, and one real change (PR #5) followed
+  from discovery to `main`.
 - [How Kibitz works](how-kibitz-works.html) (explainer, 2026-12-04): the title index and
   lookup engine, a real lookup step by step, and the bugs the measurements caught.
 
