@@ -34,6 +34,9 @@ serving: see `docs/vision.md`. Current stage and checklists: `docs/roadmap.md`.
   rule; recall may not drop. Thresholds live only in `MatchPolicy`.
 - Docs change in the same commit as the code they describe. Significant decisions get an ADR
   (`docs/decisions/`, copy `0000-template.md`); experiments get a write-up with numbers and cost.
+- For HTML documents (status updates, explainers, results with plots), use `/bunko`; they go
+  in `reports/` (layout in `.bunko/doc.json`). The Markdown in `docs/` stays the versioned
+  source of truth, and Bunko documents link to it.
 - Conventional Commits, small commits, branch + PR (squash merge).
 - No AI attribution in commits or PRs: no `Co-Authored-By`, `Claude-Session` or
   "Generated with" lines. Commits and PRs are authored by Ivan alone.

@@ -1,0 +1,26 @@
+{
+  "layout": "kibitz",
+  "layouts": {
+    "kibitz": {
+      "builders": "reports/build",
+      "data": "reports/assets",
+      "description": "Kibitz: HTML documents in reports/ (docs/ holds the Markdown docs and ADRs)",
+      "files": {
+        "reports/README.md": "# Kibitz reports\n\nHTML documents about Kibitz (explainers, status updates, results), written with Bunko. The Markdown in `../docs/` (vision, roadmap, ADRs, experiment records) stays the versioned source of truth; these documents link to it.\n\n## Reports\n\n- (Reports, newest first, with a line on each.)\n\n## Where things are\n\n- `reports/`: the documents (open the `.html` files in a browser, or through Bunko).\n- `reports/assets/`: their images and files.\n- `reports/build/`: scripts that rebuild data-driven documents.\n- `reports/notes/`: write-ups, plans and working notes.\n"
+      },
+      "folder": "{slug}",
+      "guidelines": "Documents go in reports/, their images and files in reports/assets/ (data/ is gitignored in this repo), write-ups, plans and notes in reports/notes/. The repo is public: never include personal details, secrets, or raw IMDb data. Link to the Markdown in docs/ (ADRs, experiments) rather than repeating it.",
+      "places": {
+        "*": "reports",
+        "write-up": "reports/notes"
+      },
+      "subdirs": [
+        "reports",
+        "reports/build",
+        "reports/assets",
+        "reports/notes"
+      ]
+    }
+  },
+  "project": true
+}

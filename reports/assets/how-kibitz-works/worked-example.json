@@ -1,0 +1,232 @@
+{
+  "index": {
+    "titles": 96546,
+    "names": 191810,
+    "built_at": "2026-11-30T17:08:34+00:00",
+    "min_votes": 500,
+    "titles_at_votes": {
+      "100": 208169,
+      "250": 137277,
+      "500": 96546,
+      "1000": 65995,
+      "5000": 24530
+    }
+  },
+  "policy": {
+    "accept_similarity": 88.0,
+    "min_similarity": 80.0,
+    "min_lead": 8.0,
+    "votes_weight": 1.0,
+    "primary_bonus": 3.0,
+    "year_bonus": 5.0,
+    "year_penalty": 25.0
+  },
+  "examples": [
+    {
+      "text": "Stranger Thngs",
+      "normalized": "stranger thngs",
+      "trigrams": [
+        "str",
+        "tra",
+        "ran",
+        "ang",
+        "nge",
+        "ger",
+        "er ",
+        "r t",
+        " th",
+        "thn",
+        "hng",
+        "ngs"
+      ],
+      "candidates": 50,
+      "distinct_titles": 46,
+      "top": [
+        {
+          "imdb_id": "tt4574334",
+          "title": "Stranger Things",
+          "year": 2016,
+          "votes": 1758224,
+          "rating": 8.6,
+          "matched": "stranger things",
+          "primary": true,
+          "similarity": 96.6,
+          "rank_score": 105.8
+        },
+        {
+          "imdb_id": "tt1460534",
+          "title": "Stranger Things",
+          "year": 2008,
+          "votes": 701,
+          "rating": 8.4,
+          "matched": "stranger things",
+          "primary": true,
+          "similarity": 96.6,
+          "rank_score": 102.4
+        },
+        {
+          "imdb_id": "tt9698480",
+          "title": "The Stranger",
+          "year": 2020,
+          "votes": 71760,
+          "rating": 7.2,
+          "matched": "the stranger",
+          "primary": true,
+          "similarity": 84.6,
+          "rank_score": 92.5
+        },
+        {
+          "imdb_id": "tt11897478",
+          "title": "The Stranger",
+          "year": 2022,
+          "votes": 31683,
+          "rating": 6.6,
+          "matched": "the stranger",
+          "primary": true,
+          "similarity": 84.6,
+          "rank_score": 92.1
+        }
+      ],
+      "accepted": "tt4574334"
+    },
+    {
+      "text": "Fast & Furious",
+      "normalized": "fast and furious",
+      "trigrams": [
+        "fas",
+        "ast",
+        "st ",
+        "t a",
+        " an",
+        "and",
+        "nd ",
+        "d f",
+        " fu",
+        "fur",
+        "uri",
+        "rio",
+        "iou",
+        "ous"
+      ],
+      "candidates": 50,
+      "distinct_titles": 32,
+      "top": [
+        {
+          "imdb_id": "tt1013752",
+          "title": "Fast & Furious",
+          "year": 2009,
+          "votes": 343034,
+          "rating": 6.5,
+          "matched": "fast and furious",
+          "primary": true,
+          "similarity": 100.0,
+          "rank_score": 108.5
+        },
+        {
+          "imdb_id": "tt0031298",
+          "title": "Fast and Furious",
+          "year": 1939,
+          "votes": 910,
+          "rating": 6.1,
+          "matched": "fast and furious",
+          "primary": true,
+          "similarity": 100.0,
+          "rank_score": 106.0
+        },
+        {
+          "imdb_id": "tt0232500",
+          "title": "The Fast and the Furious",
+          "year": 2001,
+          "votes": 470456,
+          "rating": 6.8,
+          "matched": "fast and furious",
+          "primary": false,
+          "similarity": 100.0,
+          "rank_score": 105.7
+        },
+        {
+          "imdb_id": "tt8322592",
+          "title": "Fast & Furious Spy Racers",
+          "year": 2019,
+          "votes": 2133,
+          "rating": 5.9,
+          "matched": "fast and furious",
+          "primary": false,
+          "similarity": 100.0,
+          "rank_score": 103.3
+        }
+      ],
+      "accepted": "tt1013752"
+    },
+    {
+      "text": "Continue Watching",
+      "normalized": "continue watching",
+      "trigrams": [
+        "con",
+        "ont",
+        "nti",
+        "tin",
+        "inu",
+        "nue",
+        "ue ",
+        "e w",
+        " wa",
+        "wat",
+        "atc",
+        "tch",
+        "chi",
+        "hin",
+        "ing"
+      ],
+      "candidates": 50,
+      "distinct_titles": 49,
+      "top": [
+        {
+          "imdb_id": "tt3096858",
+          "title": "They're Watching",
+          "year": 2016,
+          "votes": 5727,
+          "rating": 5.6,
+          "matched": "theyre watching",
+          "primary": true,
+          "similarity": 68.8,
+          "rank_score": 75.5
+        },
+        {
+          "imdb_id": "tt21057454",
+          "title": "He's Watching",
+          "year": 2022,
+          "votes": 519,
+          "rating": 3.8,
+          "matched": "hes watching",
+          "primary": true,
+          "similarity": 69.0,
+          "rank_score": 74.7
+        },
+        {
+          "imdb_id": "tt2531334",
+          "title": "Keep Watching",
+          "year": 2017,
+          "votes": 5424,
+          "rating": 4.3,
+          "matched": "keep watching",
+          "primary": true,
+          "similarity": 66.7,
+          "rank_score": 73.4
+        },
+        {
+          "imdb_id": "tt0446750",
+          "title": "Nightwatching",
+          "year": 2007,
+          "votes": 3707,
+          "rating": 6.5,
+          "matched": "nightwatching",
+          "primary": true,
+          "similarity": 66.7,
+          "rank_score": 73.2
+        }
+      ],
+      "accepted": null
+    }
+  ]
+}

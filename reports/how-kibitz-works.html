@@ -1,0 +1,1459 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How Kibitz works</title>
+<meta name="bunko:kind" content="explainer">
+<meta name="bunko:folder" content="Kibitz">
+<meta name="bunko:status" content="draft">
+<meta name="bunko:created" content="2026-12-04">
+<meta name="bunko:updated" content="2026-12-04">
+<meta name="bunko:theme" content="house">
+<meta name="bunko:style" content="house">
+<!-- bunko:theme -->
+<script>
+// House theme behavior, standard DOM only. Inlined in <head> before any stylesheet link: an inline script after a
+// stylesheet waits for it, so a slow font server would hold everything up. The saved light/dark choice is applied
+// right away, to avoid a flash; the rest binds once the page is parsed.
+(() => {
+  const WIDTH_KEY = "houseStyle.playerFrameWidth";
+  // The same key and format as the Bunko app's own switch. Inside Bunko the document shares its origin, so the two
+  // switches follow each other through the browser's storage event.
+  const THEME_KEY = "bunko.theme";
+
+  function stored(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch (_e) {
+      return null;
+    }
+  }
+  function store(key, value) {
+    try {
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
+    } catch (_e) {}
+  }
+
+  function applyTheme(value) {
+    let mode = null;
+    try {
+      mode = JSON.parse(value);
+    } catch (_e) {}
+    if (mode === "light" || mode === "dark") document.documentElement.dataset.theme = mode;
+    else delete document.documentElement.dataset.theme;
+  }
+  applyTheme(stored(THEME_KEY));
+  window.addEventListener("storage", (event) => {
+    if (event.key === THEME_KEY) applyTheme(event.newValue);
+  });
+
+  function el(tag, props, children) {
+    const node = document.createElement(tag);
+    Object.keys(props || {}).forEach((key) => {
+      if (key === "text") node.textContent = props[key];
+      else node.setAttribute(key, props[key]);
+    });
+    (children || []).forEach((child) => {
+      node.appendChild(child);
+    });
+    return node;
+  }
+  function meta(name) {
+    const tag = document.querySelector(`meta[name="bunko:${name}"]`);
+    return tag ? tag.getAttribute("content") : "";
+  }
+
+  // The byline under the title: status badge, updated date, and the light/dark switch.
+  function byline() {
+    const line = document.querySelector("header .byline");
+    if (!line) return;
+    const status = (meta("status") || "").toLowerCase();
+    if (status) line.appendChild(el("span", { class: `status ${status}`, text: status }));
+    const updated = meta("updated");
+    if (updated) {
+      const date = new Date(`${updated}T00:00:00`);
+      const text = Number.isNaN(date.getTime())
+        ? updated
+        : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+      line.appendChild(el("span", { class: "updated", text: `Updated ${text}` }));
+    }
+    const toggle = el("button", {
+      type: "button",
+      class: "theme-switch",
+      title: "Switch light and dark",
+      "aria-label": "Switch light and dark",
+    });
+    toggle.addEventListener("click", () => {
+      const root = document.documentElement;
+      const dark = root.dataset.theme
+        ? root.dataset.theme === "dark"
+        : matchMedia("(prefers-color-scheme: dark)").matches;
+      root.dataset.theme = dark ? "light" : "dark";
+      store(THEME_KEY, JSON.stringify(root.dataset.theme));
+    });
+    line.appendChild(toggle);
+  }
+
+  // Code blocks get a copy button.
+  function codeBlocks() {
+    document.querySelectorAll("main pre").forEach((pre) => {
+      if (pre.closest(".no-copy") || pre.querySelector(".copy")) return;
+      const button = el("button", { type: "button", class: "copy", text: "Copy" });
+      button.addEventListener("click", () => {
+        const text = (pre.querySelector("code") || pre).textContent;
+        const done = () => {
+          button.textContent = "Copied";
+          setTimeout(() => {
+            button.textContent = "Copy";
+          }, 1200);
+        };
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(text).then(done, () => {});
+          return;
+        }
+        const area = el("textarea", { style: "position:fixed;opacity:0" });
+        area.value = text;
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand("copy");
+        area.remove();
+        done();
+      });
+      pre.appendChild(button);
+    });
+  }
+
+  // Data tables sort by a column on click: ascending, descending, then back to the original order.
+  function sortableTables() {
+    document.querySelectorAll("table.data:not(.no-sort)").forEach((table) => {
+      const body = table.tBodies[0];
+      const head = table.tHead?.rows[0];
+      if (!body || !head) return;
+      const original = Array.prototype.slice.call(body.rows);
+      Array.prototype.forEach.call(head.cells, (cell, column) => {
+        cell.tabIndex = 0;
+        cell.setAttribute("aria-sort", "none");
+        function sort() {
+          const next = { none: "ascending", ascending: "descending", descending: "none" }[
+            cell.getAttribute("aria-sort")
+          ];
+          Array.prototype.forEach.call(head.cells, (other) => {
+            other.setAttribute("aria-sort", "none");
+          });
+          cell.setAttribute("aria-sort", next);
+          const rows = original.slice();
+          if (next !== "none") {
+            const sign = next === "ascending" ? 1 : -1;
+            rows.sort((a, b) => sign * compare(value(a, column), value(b, column)));
+          }
+          rows.forEach((row) => {
+            body.appendChild(row);
+          });
+        }
+        cell.addEventListener("click", sort);
+        cell.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            sort();
+          }
+        });
+      });
+    });
+  }
+  function value(row, column) {
+    const cell = row.cells[column];
+    if (!cell) return "";
+    return cell.hasAttribute("data-sort") ? cell.getAttribute("data-sort") : cell.textContent.trim();
+  }
+  function compare(a, b) {
+    const numbers = /^[-+]?[\d.,]+%?$/;
+    const x = parseFloat(String(a).replace(/[,%]/g, ""));
+    const y = parseFloat(String(b).replace(/[,%]/g, ""));
+    if (numbers.test(a) && numbers.test(b) && !Number.isNaN(x) && !Number.isNaN(y)) return x - y;
+    if (a === "") return b === "" ? 0 : 1;
+    if (b === "") return -1;
+    return String(a).localeCompare(String(b), undefined, { numeric: true });
+  }
+
+  // Frames: any figure showing an image, video, chart, or embedded page can expand in place into a large overlay,
+  // with side handles for its width, or open in its own tab. The figure is restyled, never moved: moving an iframe
+  // reloads it. Figures built with the player-frame markup bring their own toolbar.
+  const MEDIA = "img, video, svg, iframe, canvas, .chart";
+  const ICON = {
+    expand: "M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4",
+    shrink: "M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4",
+    tab: "M9 2h5v5M14 2 7.5 8.5M12 9.5V14H2V4h4.5",
+  };
+  function icon(path, className) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("aria-hidden", "true");
+    if (className) svg.setAttribute("class", className);
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    line.setAttribute("d", path);
+    svg.appendChild(line);
+    return svg;
+  }
+
+  function frames() {
+    let backdrop = document.querySelector(".pf-backdrop");
+    if (!backdrop) {
+      backdrop = el("div", { class: "pf-backdrop", "aria-hidden": "true" });
+      document.body.appendChild(backdrop);
+    }
+    let open = null;
+
+    function clamp(width) {
+      const max = window.innerWidth * 0.98;
+      return Math.max(Math.min(420, max), Math.min(max, width));
+    }
+    function readout(figure) {
+      const label = figure.querySelector(".pf-width");
+      if (label) label.textContent = `${Math.round(figure.getBoundingClientRect().width)} px`;
+    }
+    function setWidth(figure, width) {
+      if (width) figure.style.setProperty("--pf-w", `${clamp(width)}px`);
+      else figure.style.removeProperty("--pf-w");
+      readout(figure);
+    }
+    function label(figure, expanded) {
+      const button = figure.querySelector("[data-pf=expand]");
+      if (!button) return;
+      button.setAttribute("aria-expanded", expanded ? "true" : "false");
+      button.title = expanded ? "Shrink (Esc)" : "Expand";
+      button.setAttribute("aria-label", button.title);
+    }
+    function setOpen(figure) {
+      if (open) {
+        open.classList.remove("expanded");
+        open.style.removeProperty("--pf-w");
+        label(open, false);
+      }
+      open = figure;
+      if (figure) {
+        figure.classList.add("expanded");
+        setWidth(figure, parseInt(stored(WIDTH_KEY) || "", 10) || 0);
+        label(figure, true);
+        const button = figure.querySelector("[data-pf=expand]");
+        if (button) button.focus();
+      }
+      backdrop.classList.toggle("on", !!figure);
+      document.body.classList.toggle("pf-open", !!figure);
+    }
+
+    function openInTab(figure) {
+      const inline = figure.querySelector("canvas, .chart, svg:not(.pf-tools svg)");
+      const media = figure.querySelector("iframe, video, img");
+      if (media && !inline) {
+        const source = media.currentSrc || media.src;
+        if (source) return window.open(source, "_blank", "noopener");
+      }
+      // Inline content, such as a chart or a diagram: a standalone page with this page's styles.
+      const copy = figure.cloneNode(true);
+      copy.classList.remove("expanded");
+      copy.querySelectorAll(".pf-tools, .pf-handle, .pf-bar").forEach((node) => {
+        node.remove();
+      });
+      const styles = Array.prototype.map.call(document.querySelectorAll("style"), (s) => s.textContent).join("\n");
+      const page =
+        '<!doctype html><meta charset="utf-8"><title>' +
+        document.title +
+        "</title><style>" +
+        styles +
+        '</style><main style="display:block;max-width:none">' +
+        copy.outerHTML +
+        "</main>";
+      window.open(URL.createObjectURL(new Blob([page], { type: "text/html" })), "_blank", "noopener");
+    }
+
+    function toolbar(figure) {
+      const tools = el("div", { class: "pf-tools float" });
+      const expand = el(
+        "button",
+        { type: "button", "data-pf": "expand", "aria-expanded": "false", title: "Expand", "aria-label": "Expand" },
+        [icon(ICON.expand, "pf-expand"), icon(ICON.shrink, "pf-shrink")],
+      );
+      const tab = el("button", { type: "button", title: "Open in its own tab", "aria-label": "Open in its own tab" }, [
+        icon(ICON.tab),
+      ]);
+      tab.addEventListener("click", () => {
+        openInTab(figure);
+      });
+      tools.appendChild(el("span", { class: "pf-width", "aria-live": "polite" }));
+      tools.appendChild(expand);
+      tools.appendChild(tab);
+      figure.insertBefore(tools, figure.firstChild);
+      ["l", "r"].forEach((side) => {
+        figure.appendChild(
+          el("button", {
+            type: "button",
+            class: `pf-handle ${side}`,
+            title: "Drag to change the width (double-click: full width)",
+            "aria-label": "Width (arrow keys)",
+          }),
+        );
+      });
+    }
+
+    function bind(figure) {
+      figure.classList.add("frame");
+      if (!figure.querySelector("[data-pf=expand]")) toolbar(figure);
+      figure.querySelector("[data-pf=expand]").addEventListener("click", () => {
+        setOpen(open === figure ? null : figure);
+      });
+      figure.querySelectorAll(".pf-handle").forEach((handle) => {
+        const left = handle.classList.contains("l");
+        handle.addEventListener("pointerdown", (event) => {
+          event.preventDefault();
+          handle.setPointerCapture(event.pointerId);
+          figure.classList.add("dragging");
+          document.body.classList.add("pf-dragging");
+        });
+        handle.addEventListener("pointermove", (event) => {
+          if (!handle.hasPointerCapture(event.pointerId)) return;
+          // The frame is centered: its width is twice the pointer's distance from the middle.
+          setWidth(figure, 2 * Math.abs(event.clientX - window.innerWidth / 2));
+        });
+        function end(event) {
+          if (!handle.hasPointerCapture(event.pointerId)) return;
+          handle.releasePointerCapture(event.pointerId);
+          figure.classList.remove("dragging");
+          document.body.classList.remove("pf-dragging");
+          store(WIDTH_KEY, String(Math.round(figure.getBoundingClientRect().width)));
+        }
+        handle.addEventListener("pointerup", end);
+        handle.addEventListener("pointercancel", end);
+        handle.addEventListener("dblclick", () => {
+          setWidth(figure, 0);
+          store(WIDTH_KEY, null);
+        });
+        handle.addEventListener("keydown", (event) => {
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          event.preventDefault();
+          const step = event.shiftKey ? 160 : 40;
+          const wider = (event.key === "ArrowRight") !== left;
+          setWidth(figure, figure.getBoundingClientRect().width + (wider ? step : -step));
+          store(WIDTH_KEY, String(Math.round(figure.getBoundingClientRect().width)));
+        });
+      });
+    }
+
+    document.querySelectorAll("main figure").forEach((figure) => {
+      if (figure.classList.contains("no-frame") || figure.parentElement.closest("figure")) return;
+      if (figure.classList.contains("player") || figure.querySelector(MEDIA)) bind(figure);
+    });
+    backdrop.addEventListener("click", () => {
+      setOpen(null);
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && open) setOpen(null);
+    });
+    window.addEventListener("resize", () => {
+      if (open) setWidth(open, parseInt(stored(WIDTH_KEY) || "", 10) || 0);
+    });
+  }
+
+  function init() {
+    byline();
+    codeBlocks();
+    sortableTables();
+    frames();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();
+</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Literata:opsz,wght@7..72,600&family=Source+Sans+3:wght@400;600&display=swap">
+<style>
+/* Bunko house theme: the page's structure and behavior. Colors and fonts come from the style (see
+   styles/house/style.css): --paper, --card, --ink, --muted, --line, --accent, --accent-soft, --warm, --on-color,
+   the semantic --good, --info, --warn, --bad, --neutral, and the fonts --display, --body, --mono. The older
+   names below (--fg-c, --bg-c, --fade-c, --abs-c, --notify) are aliases for the semantic colors. */
+:root {
+  --fg-c: var(--good);
+  --bg-c: var(--info);
+  --fade-c: var(--warn);
+  --abs-c: var(--neutral);
+  --notify: var(--bad);
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 17px / 1.6 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 32px 80px;
+}
+.wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 40px;
+}
+@media (max-width: 900px) {
+  .wrap {
+    grid-template-columns: 1fr;
+  }
+  nav.toc {
+    position: static;
+    max-height: none;
+  }
+}
+nav.toc {
+  position: sticky;
+  top: max(16px, env(safe-area-inset-top, 0px));
+  align-self: start;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  font-size: 14.5px;
+}
+nav.toc ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 2px;
+}
+nav.toc a {
+  color: var(--muted);
+  text-decoration: none;
+  display: block;
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+nav.toc a:hover,
+nav.toc a:focus-visible {
+  background: var(--accent-soft);
+  color: var(--ink);
+  outline: none;
+}
+nav.toc .num {
+  font: 600 12px var(--mono);
+  color: var(--accent);
+  margin-right: 6px;
+}
+main {
+  min-width: 0;
+  display: grid;
+  gap: 56px;
+}
+header h1 {
+  font: 600 40px / 1.15 var(--display);
+  margin: 0 0 10px;
+  text-wrap: balance;
+}
+header p {
+  color: var(--muted);
+  max-width: 68ch;
+  margin: 0;
+}
+section.lesson {
+  min-width: 0;
+}
+.kicker {
+  font: 600 12px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+h2 {
+  font: 600 28px / 1.2 var(--display);
+  margin: 4px 0 14px;
+  text-wrap: balance;
+}
+h3 {
+  font: 600 19px / 1.3 var(--display);
+  margin: 26px 0 8px;
+}
+p {
+  max-width: 70ch;
+  margin: 0 0 12px;
+}
+ul,
+ol.steps {
+  max-width: 70ch;
+  margin: 0 0 12px;
+  padding-left: 22px;
+}
+li {
+  margin: 3px 0;
+}
+code {
+  font: 14px var(--mono);
+  background: var(--accent-soft);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.analogy {
+  border-left: 4px solid var(--accent);
+  background: var(--card);
+  padding: 12px 16px;
+  border-radius: 0 6px 6px 0;
+  max-width: 72ch;
+  margin: 14px 0;
+}
+.analogy b:first-child {
+  font: 600 12px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+  display: block;
+  margin-bottom: 2px;
+}
+.code-ref {
+  font-size: 14px;
+  color: var(--muted);
+  max-width: 72ch;
+}
+.takeaway {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 12px 16px;
+  max-width: 72ch;
+  margin: 16px 0;
+}
+.takeaway b:first-child {
+  display: block;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--notify);
+  margin-bottom: 2px;
+}
+figure {
+  margin: 18px 0;
+  min-width: 0;
+}
+figcaption {
+  font-size: 14.5px;
+  color: var(--muted);
+  max-width: 76ch;
+  margin-top: 8px;
+}
+figure.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+figure.pair figcaption {
+  grid-column: 1 / -1;
+}
+@media (max-width: 700px) {
+  figure.pair {
+    grid-template-columns: 1fr;
+  }
+}
+.cap-top {
+  font: 600 12px var(--mono);
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+svg.shot {
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+  display: block;
+  background: #000;
+}
+svg text.lbl {
+  font: 600 10.5px var(--mono);
+  fill: var(--on-color);
+  text-anchor: start;
+}
+svg.chart,
+svg.diagram {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+svg text {
+  fill: var(--ink);
+  font: 13px var(--body);
+}
+/* Centred unless the text or a group around it sets text-anchor. */
+svg text:not([text-anchor]):not([text-anchor] text) {
+  text-anchor: middle;
+}
+svg text.sub {
+  fill: var(--muted);
+  font-size: 11.5px;
+}
+svg text.on {
+  fill: var(--on-color);
+  opacity: 0.9;
+}
+svg text.h {
+  font: 600 14px var(--body);
+}
+svg text.axis {
+  fill: var(--muted);
+  font: 11px var(--mono);
+}
+svg text.small {
+  font-size: 9.5px;
+}
+svg .grid {
+  stroke: var(--line);
+}
+svg .mark {
+  stroke: var(--notify);
+  stroke-dasharray: 4 3;
+}
+svg .warm {
+  fill: var(--warm);
+}
+svg .stage rect {
+  fill: var(--card);
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+svg .stage.hl rect {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+}
+svg .stage.out rect {
+  fill: var(--notify);
+  stroke: var(--notify);
+}
+svg .stage.out text {
+  fill: var(--on-color);
+  font-weight: 600;
+}
+svg .panel {
+  fill: var(--paper);
+  stroke: var(--line);
+}
+svg .res-fg {
+  fill: var(--fg-c);
+}
+svg .res-bg {
+  fill: var(--bg-c);
+}
+svg .res-fade {
+  fill: var(--fade-c);
+}
+svg .res-fg + text,
+svg .res-bg + text,
+svg .res-fade + text,
+svg .res-fade + text + text {
+  fill: var(--on-color);
+  font-weight: 600;
+}
+svg .st-fg {
+  fill: var(--fg-c);
+}
+svg .st-bg {
+  fill: var(--bg-c);
+}
+svg .st-fade {
+  fill: var(--fade-c);
+}
+svg .st-abs {
+  fill: var(--abs-c);
+}
+svg circle + text,
+svg circle + text + text,
+svg circle + text + text + text {
+  fill: var(--on-color);
+}
+svg polyline {
+  fill: none;
+  stroke-width: 2;
+}
+.s-in {
+  stroke: var(--muted);
+  stroke-dasharray: 5 4;
+}
+.s-m {
+  stroke: var(--bg-c);
+}
+.s-v {
+  stroke: var(--fade-c);
+}
+.s-d {
+  stroke: var(--notify);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 13.5px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.legend i {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: baseline;
+}
+.legend i.ln {
+  height: 0;
+  border-top: 2px solid var(--ink);
+  width: 18px;
+  vertical-align: middle;
+}
+.legend i.ln.s-in {
+  border-top: 2px dashed var(--muted);
+}
+.legend i.ln.s-m {
+  border-color: var(--bg-c);
+}
+.legend i.ln.s-v {
+  border-color: var(--fade-c);
+}
+.legend i.ln.s-d {
+  border-color: var(--notify);
+}
+.meta {
+  font: 12.5px var(--mono);
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+table.data {
+  border-collapse: collapse;
+  font-size: 14.5px;
+  font-variant-numeric: tabular-nums;
+  margin: 8px 0;
+}
+table.data th,
+table.data td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+  vertical-align: top;
+}
+table.data th {
+  font: 600 12px var(--mono);
+  color: var(--muted);
+}
+table.data td.num {
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 13.5px;
+}
+table.data td.wrap {
+  white-space: normal;
+  min-width: 240px;
+  display: table-cell;
+} /* td.wrap must not pick up the .wrap page grid */
+.bar {
+  display: inline-block;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: middle;
+  opacity: 0.85;
+}
+.fgb {
+  background: var(--fg-c);
+}
+.bgb {
+  background: var(--bg-c);
+}
+.fab {
+  background: var(--fade-c);
+}
+.abb {
+  background: var(--abs-c);
+}
+.clb {
+  background: var(--accent);
+}
+.muted {
+  color: var(--muted);
+}
+a {
+  color: var(--accent);
+}
+figure.vid video {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 6px;
+  background: #000;
+  border: 1px solid var(--line);
+}
+figure.vid .cap-top {
+  color: var(--accent);
+}
+/* Frames: figures that expand in place into a large overlay, with side handles for the width. script.js adds the
+   tools to any figure with media; figure.player (an embedded player) brings its own toolbar. */
+figure.frame {
+  position: relative;
+}
+figure.player .pf-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+figure.player .pf-bar .cap-top {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pf-tools {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.pf-tools.float {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+figure.frame:hover > .pf-tools.float,
+figure.frame:focus-within > .pf-tools.float,
+figure.frame.expanded > .pf-tools.float {
+  opacity: 1;
+}
+.pf-tools button,
+.pf-tools a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--card);
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0;
+}
+.pf-tools button:hover,
+.pf-tools a:hover,
+.pf-tools :focus-visible {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  outline: none;
+}
+.pf-tools svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+figure.frame .pf-shrink,
+figure.frame .pf-width,
+figure.frame .pf-handle {
+  display: none;
+}
+figure.player iframe {
+  width: 100%;
+  height: 730px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  display: block;
+}
+@media (max-width: 700px) {
+  figure.player iframe {
+    height: 640px;
+  }
+}
+figure.frame.expanded {
+  position: fixed;
+  top: 3vh;
+  bottom: 3vh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: var(--pf-w, 95vw);
+  max-width: 98vw;
+  min-width: min(420px, 98vw);
+  z-index: 20;
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: auto;
+}
+figure.frame.expanded > img,
+figure.frame.expanded > video,
+figure.frame.expanded > svg,
+figure.frame.expanded > canvas,
+figure.frame.expanded > iframe,
+figure.frame.expanded > .chart {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+}
+figure.frame.expanded > iframe {
+  height: auto;
+}
+figure.frame.expanded > .pf-tools.float {
+  position: static;
+  align-self: flex-end;
+  margin-bottom: 6px;
+}
+figure.player.expanded figcaption {
+  display: none;
+}
+figure.frame.expanded .pf-expand {
+  display: none;
+}
+figure.frame.expanded .pf-shrink {
+  display: block;
+}
+figure.frame.expanded .pf-width {
+  display: inline;
+  font: 12px var(--mono);
+  color: var(--muted);
+  margin-right: 4px;
+}
+figure.frame.expanded .pf-handle {
+  display: block;
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 64px;
+  margin-top: -32px;
+  border-radius: 4px;
+  background: var(--line);
+  border: 0;
+  padding: 0;
+  cursor: ew-resize;
+  touch-action: none;
+}
+figure.frame .pf-handle.l {
+  left: -4px;
+}
+figure.frame .pf-handle.r {
+  right: -4px;
+}
+figure.frame .pf-handle:hover,
+figure.frame .pf-handle:focus-visible,
+figure.frame.dragging .pf-handle {
+  background: var(--accent);
+  outline: none;
+}
+figure.frame.dragging iframe {
+  pointer-events: none;
+}
+.pf-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+  background: rgba(10, 14, 16, 0.55);
+  display: none;
+}
+.pf-backdrop.on {
+  display: block;
+}
+body.pf-open {
+  overflow: hidden;
+}
+body.pf-dragging {
+  cursor: ew-resize;
+  user-select: none;
+}
+/* "How this was made": provenance, collapsed by default. */
+details.provenance {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  font-size: 14.5px;
+  color: var(--muted);
+  max-width: 76ch;
+}
+details.provenance summary {
+  cursor: pointer;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+details.provenance summary:hover {
+  color: var(--accent);
+}
+details.provenance dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 12px 0 0;
+}
+details.provenance dt {
+  font: 600 12.5px var(--mono);
+  color: var(--muted);
+}
+details.provenance dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+details.provenance code {
+  font-size: 13px;
+}
+
+/* Byline: status badge, updated date, light/dark switch. Filled in by script.js from the bunko: meta tags. */
+header .byline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  font: 13px var(--mono);
+  color: var(--muted);
+}
+header .byline:empty {
+  display: none;
+}
+.status {
+  font: 600 11px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.status.draft {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+.status.final {
+  color: var(--good);
+  border-color: var(--good);
+}
+.theme-switch {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  cursor: pointer;
+  background: linear-gradient(135deg, var(--paper) 50%, var(--ink) 50%);
+}
+.theme-switch:hover,
+.theme-switch:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+/* Code blocks. */
+pre {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 12px 0;
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: 13.5px / 1.5 var(--mono);
+}
+pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+pre .copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  font: 12px var(--mono);
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+pre:hover .copy,
+pre .copy:focus-visible {
+  opacity: 1;
+}
+
+/* Callouts. The first <b> is the label: Note, Careful, Good news, Problem. */
+.note,
+.warn,
+.good,
+.bad {
+  border-left: 4px solid var(--info);
+  background: var(--card);
+  padding: 12px 16px;
+  border-radius: 0 6px 6px 0;
+  max-width: 72ch;
+  margin: 14px 0;
+}
+.warn {
+  border-left-color: var(--warn);
+}
+.good {
+  border-left-color: var(--good);
+}
+.bad {
+  border-left-color: var(--bad);
+}
+.note b:first-child,
+.warn b:first-child,
+.good b:first-child,
+.bad b:first-child {
+  display: block;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+  color: var(--info);
+}
+.warn b:first-child {
+  color: var(--warn);
+}
+.good b:first-child {
+  color: var(--good);
+}
+.bad b:first-child {
+  color: var(--bad);
+}
+
+/* Sortable data tables (script.js): click a header to sort. */
+table.data th[aria-sort] {
+  cursor: pointer;
+  user-select: none;
+}
+table.data th[aria-sort]:hover {
+  color: var(--ink);
+}
+table.data th[aria-sort="ascending"]::after {
+  content: " \2191";
+}
+table.data th[aria-sort="descending"]::after {
+  content: " \2193";
+}
+
+/* Print, and Save as PDF: one clean column, light colors, nothing interactive. */
+@media print {
+  :root {
+    --paper: #fff;
+    --card: #fff;
+    color-scheme: light;
+  }
+  body {
+    padding: 0;
+    font-size: 11pt;
+    background: #fff;
+  }
+  .wrap {
+    display: block;
+    max-width: none;
+  }
+  nav.toc,
+  .pf-tools,
+  .pf-handle,
+  .theme-switch,
+  pre .copy,
+  .pf-backdrop {
+    display: none;
+  }
+  main {
+    gap: 28px;
+  }
+  figure,
+  table,
+  pre,
+  .takeaway,
+  .analogy,
+  .note,
+  .warn,
+  .good,
+  .bad {
+    break-inside: avoid;
+  }
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+  a {
+    color: inherit;
+  }
+  figure.player iframe {
+    height: 420px;
+  }
+}
+/* style: house */
+/* The house style: Bunko's colors and fonts, as tokens every theme uses. A style sets these and nothing else.
+   Light values on :root; dark ones only on screen, so printing always uses the light colors. */
+:root {
+  --paper: #f7f6f2;
+  --card: #ffffff;
+  --ink: #1f2a2e;
+  --muted: #66727a;
+  --line: #dcdcd4;
+  --accent: #0f6e73;
+  --accent-soft: #e2efee;
+  --good: #2e9e57;
+  --info: #3a6fb0;
+  --warn: #d08a1e;
+  --neutral: #9aa3a8;
+  --bad: #c2412d;
+  --warm: #ece9df;
+  --on-color: #ffffff; /* text drawn on colored marks */
+  --display: "Literata", Georgia, serif;
+  --body: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #15191b;
+    --card: #1c2124;
+    --ink: #e6e8e6;
+    --muted: #9aa5ab;
+    --line: #30373b;
+    --accent: #5fc0c4;
+    --accent-soft: #1d3335;
+    --good: #4cc27a;
+    --info: #6b9fe0;
+    --warn: #e3a64a;
+    --neutral: #7d878c;
+    --bad: #f07a64;
+    --warm: #23292c;
+    color-scheme: dark;
+  }
+}
+@media screen {
+  :root[data-theme="dark"] {
+    --paper: #15191b;
+    --card: #1c2124;
+    --ink: #e6e8e6;
+    --muted: #9aa5ab;
+    --line: #30373b;
+    --accent: #5fc0c4;
+    --accent-soft: #1d3335;
+    --good: #4cc27a;
+    --info: #6b9fe0;
+    --warn: #e3a64a;
+    --neutral: #7d878c;
+    --bad: #f07a64;
+    --warm: #23292c;
+    color-scheme: dark;
+  }
+}
+</style>
+<!-- /bunko:theme -->
+<style>
+/* Document-specific: arrows and chips for the Kibitz explainer. */
+svg .flow { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+svg .dashed rect { stroke-dasharray: 5 4; }
+svg marker path { fill: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 14px; padding: 0; list-style: none; }
+.chips li { font: 13px var(--mono); background: var(--accent-soft); color: var(--ink); border-radius: 4px; padding: 2px 7px; margin: 0; white-space: pre; }
+</style>
+<div class="wrap" id="top">
+  <nav class="toc" aria-label="Contents"><ol>
+<!-- bunko:contents -->
+<li><a href="#the-short-version"><span class="num">01</span>The short version</a></li>
+<li><a href="#why-it-matters"><span class="num">02</span>Why it matters</a></li>
+<li><a href="#how-it-works"><span class="num">03</span>How it works</a></li>
+<li><a href="#worked-example"><span class="num">04</span>Worked example</a></li>
+<li><a href="#common-pitfalls"><span class="num">05</span>Common pitfalls</a></li>
+<li><a href="#takeaways"><span class="num">06</span>Takeaways</a></li>
+<!-- /bunko:contents -->
+  </ol></nav>
+  <main>
+    <header><div class="kicker">Kibitz · explainer</div><h1>How Kibitz works</h1><p class="byline">Stage 1 · December 2026</p><p>Kibitz is a phone web app: point the camera at the TV while browsing a streaming service and see IMDb and Rotten Tomatoes scores for the titles on screen. This explainer covers the part that already works, the engine that turns messy text such as "Stranger Thngs" into exactly one IMDb title, or says "not sure" rather than guess. It walks through the system, a real lookup step by step, and the bugs the measurements caught.</p></header>
+<section class="lesson" id="the-short-version"><div class="kicker">01</div><h2>The short version</h2>
+<p>Every way Kibitz will read the screen (OCR, a vision model, image search, or you saying the title out loud) ends the same way: with a bit of noisy text that has to become one specific movie or show. Kibitz answers that with a <b>title index</b>, a 42&nbsp;MB searchable copy of 96,546 IMDb movies and series rebuilt every night, and a <b>lookup</b> that scores candidates and accepts only a confident match.</p>
+<div class="scroll"><table class="data">
+<thead><tr><th>Lookup quality on the real index</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Titles found (34 tricky test cases)</td><td class="num">33 of 34 (97%)</td></tr>
+<tr><td>Wrong matches, including 5 strings that must never match</td><td class="num">0</td></tr>
+<tr><td>Time per lookup, median (laptop / CI machine)</td><td class="num">~40 ms / ~17 ms</td></tr>
+</tbody></table></div>
+<div class="takeaway"><b>Takeaway</b>The foundation is in place and measured: give Kibitz a title in almost any form and it finds the right one, or declines. Next comes reading titles off a TV with the camera.</div>
+</section>
+<section class="lesson" id="why-it-matters"><div class="kicker">02</div><h2>Why it matters</h2>
+<p>Streaming menus show a poster and a title but no trustworthy rating. Checking each one means opening IMDb and typing, which is slow enough that browsing stalls. Kibitz removes the typing, but only if the title it finds is the right one.</p>
+<div class="analogy"><b>Analogy</b>Think of a good librarian. You mumble "that Stranger Thing show", and they hand you the right book, because they know which titles exist and which ones people usually mean. A good librarian also says "I'm not sure, which one?" rather than handing you a random book.</div>
+<p>That second half is the core rule of the project, <b>precision over recall</b>: showing a 9.1 on the wrong movie destroys trust, while showing nothing just costs a glance. Every threshold in the lookup leans toward "not sure".</p>
+<p>Kibitz is also a deliberate engineering lab: the working product becomes the real workload for later experiments with scaling, queues, Kubernetes and model serving on AWS (see the <a href="https://github.com/ivanfarevalo/kibitz/blob/main/docs/roadmap.md">roadmap</a>).</p>
+</section>
+<section class="lesson" id="how-it-works"><div class="kicker">03</div><h2>How it works</h2>
+<h3>The pieces</h3>
+<figure>
+<svg class="diagram" viewBox="0 0 760 300" role="img" aria-label="Kibitz architecture: the phone calls the FastAPI app, which uses a lookup service, pure matching logic and a read-only SQLite title index rebuilt nightly from IMDb's datasets.">
+<defs><marker id="arr1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z"/></marker></defs>
+<g class="stage dashed"><rect x="20" y="40" width="140" height="56" rx="6"/><text x="90" y="64" class="h">Phone</text><text x="90" y="82" class="sub">camera or voice (next)</text></g>
+<g class="stage"><rect x="200" y="40" width="150" height="56" rx="6"/><text x="275" y="64" class="h">FastAPI app</text><text x="275" y="82" class="sub">/api/v1/lookup</text></g>
+<g class="stage"><rect x="390" y="40" width="150" height="56" rx="6"/><text x="465" y="64" class="h">LookupService</text><text x="465" y="82" class="sub">services/</text></g>
+<g class="stage hl"><rect x="580" y="40" width="160" height="56" rx="6"/><text x="660" y="64" class="h">normalize + matching</text><text x="660" y="82" class="sub">domain/ · pure logic</text></g>
+<g class="stage"><rect x="390" y="140" width="150" height="56" rx="6"/><text x="465" y="164" class="h">SqliteTitleIndex</text><text x="465" y="182" class="sub">adapters/ · read-only</text></g>
+<g class="stage out"><rect x="580" y="140" width="160" height="56" rx="6"/><text x="660" y="164">imdb.db</text><text x="660" y="182" class="on">96,546 titles · 42 MB</text></g>
+<g class="stage"><rect x="20" y="232" width="150" height="50" rx="6"/><text x="95" y="253" class="h">IMDb datasets</text><text x="95" y="270" class="sub">~765 MB, updated daily</text></g>
+<g class="stage"><rect x="210" y="232" width="330" height="50" rx="6"/><text x="375" y="253" class="h">Nightly build: python -m kibitz.indexing</text><text x="375" y="270" class="sub">GitHub Actions · sanity checks · accuracy check</text></g>
+<line class="flow" x1="160" y1="68" x2="198" y2="68" marker-end="url(#arr1)"/>
+<line class="flow" x1="350" y1="68" x2="388" y2="68" marker-end="url(#arr1)"/>
+<line class="flow" x1="540" y1="68" x2="578" y2="68" marker-end="url(#arr1)"/>
+<line class="flow" x1="465" y1="96" x2="465" y2="138" marker-end="url(#arr1)"/>
+<line class="flow" x1="540" y1="168" x2="578" y2="168" marker-end="url(#arr1)"/>
+<line class="flow" x1="170" y1="257" x2="208" y2="257" marker-end="url(#arr1)"/>
+<path class="flow" d="M540 257 H660 V198" marker-end="url(#arr1)"/>
+<text x="604" y="250" class="sub">atomic swap</text>
+</svg>
+<figcaption>One FastAPI app today. The matching logic is pure code with no I/O, the index is a single read-only file, and a nightly job rebuilds that file without the app noticing.</figcaption>
+</figure>
+<p>The code is split into layers that only point inward: the <b>API</b> parses the request, a <b>service</b> runs the use case, the <b>domain</b> holds the pure logic (normalizing text, scoring matches), and <b>adapters</b> do the I/O, such as reading SQLite. The domain never imports a web framework or a database, so it's easy to test, and any adapter (a Postgres index, say) can be swapped in without touching the logic. Details: <a href="https://github.com/ivanfarevalo/kibitz/blob/main/docs/architecture.md">architecture</a>.</p>
+
+<h3>Building the title index</h3>
+<ol class="steps">
+<li><b>Download</b> three files from IMDb's free non-commercial datasets: titles, ratings and alternate titles ("akas"), about 765&nbsp;MB compressed.</li>
+<li><b>Stream and filter.</b> Read them row by row with Python's <code>csv</code> module, without loading 50 million rows into memory. Keep movies, series, miniseries and TV movies that aren't adult and have at least <b>500 votes</b>.</li>
+<li><b>Collect names.</b> Each title gets its primary title, its original title, and its English-region alternate titles, so "Money Heist" finds <i>La casa de papel</i>. All names are <b>normalized</b>: lowercased, accents and apostrophes removed, "&amp;" turned into "and", so "Grey's Anatomy" and "GREYS ANATOMY" are the same string.</li>
+<li><b>Write SQLite with a trigram index.</b> A <i>trigram</i> is a three-letter slice of a word: "dune" has the trigrams <code>dun</code> and <code>une</code>. SQLite's full-text search (FTS5) can find every name that shares trigrams with a query, which is what makes typos findable.</li>
+<li><b>Check, then swap.</b> The new file must have at least 80,000 titles and a few known titles (Breaking Bad, Stranger Things, The Shawshank Redemption). Only then does it atomically replace the old one, so a bad download can never break the live index.</li>
+</ol>
+<p>The whole build takes about a minute and under 200&nbsp;MB of memory. Why 500 votes? It was measured, not guessed:</p>
+<figure>
+<svg class="chart" viewBox="0 0 760 260" role="img" aria-label="Bar chart of titles kept by minimum vote threshold: 208,169 at 100 votes, 137,277 at 250, 96,546 at 500, 65,995 at 1,000, 24,530 at 5,000.">
+<line class="grid" x1="70" y1="166.8" x2="740" y2="166.8"/><line class="grid" x1="70" y1="123.6" x2="740" y2="123.6"/><line class="grid" x1="70" y1="80.5" x2="740" y2="80.5"/><line class="grid" x1="70" y1="37.3" x2="740" y2="37.3"/><line class="grid" x1="70" y1="210" x2="740" y2="210"/>
+<text x="62" y="170" class="axis" text-anchor="end">50k</text><text x="62" y="127" class="axis" text-anchor="end">100k</text><text x="62" y="84" class="axis" text-anchor="end">150k</text><text x="62" y="41" class="axis" text-anchor="end">200k</text><text x="62" y="214" class="axis" text-anchor="end">0</text>
+<rect class="st-abs" x="97" y="30.2" width="80" height="179.8" rx="2"/><text x="137" y="24">208,169</text>
+<rect class="st-abs" x="231" y="91.4" width="80" height="118.6" rx="2"/><text x="271" y="85">137,277</text>
+<rect class="st-fg" x="365" y="126.6" width="80" height="83.4" rx="2"/><text x="405" y="120" class="h">96,546</text>
+<rect class="st-abs" x="499" y="153" width="80" height="57" rx="2"/><text x="539" y="147">65,995</text>
+<rect class="st-abs" x="633" y="188.8" width="80" height="21.2" rx="2"/><text x="673" y="183">24,530</text>
+<text x="137" y="228" class="axis">≥ 100</text><text x="271" y="228" class="axis">≥ 250</text><text x="405" y="228" class="axis">≥ 500 (chosen)</text><text x="539" y="228" class="axis">≥ 1,000</text><text x="673" y="228" class="axis">≥ 5,000</text>
+<text x="405" y="250" class="sub">minimum IMDb votes for a title to be indexed</text>
+</svg>
+<figcaption>Titles kept at each vote cutoff. The original plan guessed "a few hundred thousand" at 500 votes; the real number is 96,546. A 100-vote index doubles the size and, in testing, produced a wrong match.</figcaption>
+</figure>
+
+<h3>Looking up a title</h3>
+<ol class="steps">
+<li><b>Normalize</b> the text with the same function used to build the index.</li>
+<li><b>Find candidates:</b> names that match exactly (this catches two-letter titles like "Us", which have no trigrams), plus the 50 best trigram matches.</li>
+<li><b>Score each candidate's text similarity</b> from 0 to 100 using <i>token-sort ratio</i> (from the <code>rapidfuzz</code> library). It sorts the words first, so "Shawshank Redemption" vs "The Shawshank Redemption" still scores 91.</li>
+<li><b>Re-rank</b> by adding small bonuses: about one point per tenfold increase in IMDb votes (so 1.76 million votes adds 6.2), three points when the hit is the title's primary name rather than an alias, and five when a given year fits. These only break ties.</li>
+<li><b>Decide.</b> Accept the top candidate if its <i>similarity</i> (not its bonus-inflated rank) is at least 88, or at least 80 with an 8-point lead over the next title. Otherwise answer <code>404 no_confident_match</code>.</li>
+</ol>
+<div class="note"><b>Note</b>Two different numbers do two different jobs. <b>Similarity</b> decides <i>whether</i> anything is accepted; the bonuses only decide <i>which</i> candidate comes first. That's why fame alone can never push a weak match over the line.</div>
+</section>
+<section class="lesson" id="worked-example"><div class="kicker">04</div><h2>Worked example</h2>
+<p>Here is a real lookup of <b>"Stranger Thngs"</b> (a typo, like OCR or a mis-heard word would produce), run against the live index.</p>
+<figure>
+<svg class="diagram" viewBox="0 0 760 120" role="img" aria-label="Lookup funnel: Stranger Thngs is normalized, split into 12 trigrams, matched to 50 candidate names out of 191,810, scored, and accepted as Stranger Things (2016).">
+<defs><marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z"/></marker></defs>
+<g class="stage"><rect x="8" y="30" width="132" height="60" rx="6"/><text x="74" y="55" class="h">"Stranger Thngs"</text><text x="74" y="74" class="sub">input text</text></g>
+<g class="stage"><rect x="163" y="30" width="132" height="60" rx="6"/><text x="229" y="55" class="h">stranger thngs</text><text x="229" y="74" class="sub">normalized</text></g>
+<g class="stage"><rect x="318" y="30" width="132" height="60" rx="6"/><text x="384" y="55" class="h">12 trigrams</text><text x="384" y="74" class="sub">str, tra, ran, …</text></g>
+<g class="stage hl"><rect x="473" y="30" width="132" height="60" rx="6"/><text x="539" y="55" class="h">50 candidates</text><text x="539" y="74" class="sub">of 191,810 names</text></g>
+<g class="stage out"><rect x="628" y="30" width="124" height="60" rx="6"/><text x="690" y="55">Stranger Things</text><text x="690" y="74" class="on">2016 · IMDb 8.6</text></g>
+<line class="flow" x1="140" y1="60" x2="161" y2="60" marker-end="url(#arr2)"/>
+<line class="flow" x1="295" y1="60" x2="316" y2="60" marker-end="url(#arr2)"/>
+<line class="flow" x1="450" y1="60" x2="471" y2="60" marker-end="url(#arr2)"/>
+<line class="flow" x1="605" y1="60" x2="626" y2="60" marker-end="url(#arr2)"/>
+</svg>
+<figcaption>From 191,810 searchable names to one answer in about 50 ms: most of the work is narrowing the field, and only 50 names get scored.</figcaption>
+</figure>
+<p><b>Step 1, normalize:</b> "Stranger Thngs" becomes <code>stranger thngs</code>.</p>
+<p><b>Step 2, trigrams:</b> the query splits into 12 three-letter slices (spaces count):</p>
+<ul class="chips"><li>str</li><li>tra</li><li>ran</li><li>ang</li><li>nge</li><li>ger</li><li>er </li><li>r t</li><li> th</li><li>thn</li><li>hng</li><li>ngs</li></ul>
+<p>Most of them (<code>str</code>, <code>ran</code>, <code>nge</code>…) also appear in "stranger things", so the typo barely matters. The search returns 50 candidate names belonging to 46 different titles.</p>
+<p><b>Step 3 and 4, score and re-rank.</b> The top four:</p>
+<div class="scroll"><table class="data">
+<thead><tr><th>Candidate</th><th>Year</th><th>IMDb votes</th><th>Similarity</th><th>+ votes</th><th>+ primary</th><th>Rank score</th></tr></thead>
+<tbody>
+<tr><td>Stranger Things</td><td class="num">2016</td><td class="num">1,758,224</td><td class="num">96.6</td><td class="num">6.2</td><td class="num">3</td><td class="num"><b>105.8</b></td></tr>
+<tr><td>Stranger Things</td><td class="num">2008</td><td class="num">701</td><td class="num">96.6</td><td class="num">2.8</td><td class="num">3</td><td class="num">102.4</td></tr>
+<tr><td>The Stranger</td><td class="num">2020</td><td class="num">71,760</td><td class="num">84.6</td><td class="num">4.9</td><td class="num">3</td><td class="num">92.5</td></tr>
+<tr><td>The Stranger</td><td class="num">2022</td><td class="num">31,683</td><td class="num">84.6</td><td class="num">4.5</td><td class="num">3</td><td class="num">92.1</td></tr>
+</tbody></table></div>
+<figure>
+<svg class="chart" viewBox="0 0 760 215" role="img" aria-label="Stacked bars of rank score for the top four candidates: similarity, plus a votes bonus, plus a primary-name bonus. The 2016 Stranger Things leads with 105.8.">
+<line class="grid" x1="200" y1="18" x2="200" y2="182"/><line class="grid" x1="322.7" y1="18" x2="322.7" y2="182"/><line class="grid" x1="445.5" y1="18" x2="445.5" y2="182"/><line class="grid" x1="568.2" y1="18" x2="568.2" y2="182"/><line class="grid" x1="690.9" y1="18" x2="690.9" y2="182"/>
+<text x="200" y="198" class="axis">0</text><text x="322.7" y="198" class="axis">25</text><text x="445.5" y="198" class="axis">50</text><text x="568.2" y="198" class="axis">75</text><text x="690.9" y="198" class="axis">100</text>
+<text x="190" y="47" text-anchor="end">Stranger Things (2016)</text>
+<rect class="st-bg" x="200" y="30" width="474.2" height="24"/><text x="210" y="47" class="lbl">96.6</text><rect class="st-fg" x="674.2" y="30" width="30.7" height="24"/><rect class="st-fade" x="704.9" y="30" width="14.7" height="24"/><text x="724" y="47" text-anchor="start" class="h">105.8</text>
+<text x="190" y="87" text-anchor="end">Stranger Things (2008)</text>
+<rect class="st-bg" x="200" y="70" width="474.2" height="24"/><text x="210" y="87" class="lbl">96.6</text><rect class="st-fg" x="674.2" y="70" width="14" height="24"/><rect class="st-fade" x="688.2" y="70" width="14.7" height="24"/><text x="707" y="87" text-anchor="start">102.4</text>
+<text x="190" y="127" text-anchor="end">The Stranger (2020)</text>
+<rect class="st-bg" x="200" y="110" width="415.3" height="24"/><text x="210" y="127" class="lbl">84.6</text><rect class="st-fg" x="615.3" y="110" width="23.9" height="24"/><rect class="st-fade" x="639.2" y="110" width="14.7" height="24"/><text x="658" y="127" text-anchor="start">92.5</text>
+<text x="190" y="167" text-anchor="end">The Stranger (2022)</text>
+<rect class="st-bg" x="200" y="150" width="415.3" height="24"/><text x="210" y="167" class="lbl">84.6</text><rect class="st-fg" x="615.3" y="150" width="22.1" height="24"/><rect class="st-fade" x="637.4" y="150" width="14.7" height="24"/><text x="656" y="167" text-anchor="start">92.1</text>
+<line class="mark" x1="632" y1="18" x2="632" y2="182"/><text x="632" y="13" class="sub">similarity ≥ 88: accept</text>
+</svg>
+<div class="legend"><span><i style="background:var(--bg-c)"></i>similarity (decides acceptance)</span><span><i style="background:var(--fg-c)"></i>votes bonus</span><span><i style="background:var(--fade-c)"></i>primary-name bonus</span></div>
+<figcaption>Both "Stranger Things" entries clear the bar on similarity alone; the votes bonus picks the famous 2016 show over a 2008 title with 701 votes.</figcaption>
+</figure>
+<p><b>Step 5, decide.</b> The leader's similarity is 96.6, above 88, so it's accepted. The API returns <i>Stranger Things</i> (2016), IMDb 8.6, with confidence 0.97. The "The Stranger" films never had a chance: similarity 84.6 is below 88, and they trail by 13 points anyway.</p>
+<div class="good"><b>Result</b>A typo, a near-duplicate title and two similar-sounding films, resolved correctly in about 50 ms.</div>
+</section>
+<section class="lesson" id="common-pitfalls"><div class="kicker">05</div><h2>Common pitfalls</h2>
+<p>Each of these was found by measuring against the real index, and each is now a test.</p>
+<h3>An alias can impersonate another title</h3>
+<p>"Fast &amp; Furious" is the 2009 film, but the 2001 film <i>The Fast and the Furious</i> also has "Fast and Furious" as an alternate title. Both match perfectly, and the 2001 film has more votes, so at first it won:</p>
+<div class="scroll"><table class="data">
+<thead><tr><th>Candidate</th><th>Year</th><th>Matched on</th><th>Similarity</th><th>Rank score</th></tr></thead>
+<tbody>
+<tr><td>Fast &amp; Furious</td><td class="num">2009</td><td>primary title</td><td class="num">100</td><td class="num"><b>108.5</b></td></tr>
+<tr><td>Fast and Furious</td><td class="num">1939</td><td>primary title</td><td class="num">100</td><td class="num">106.0</td></tr>
+<tr><td>The Fast and the Furious</td><td class="num">2001</td><td>alias</td><td class="num">100</td><td class="num">105.7</td></tr>
+</tbody></table></div>
+<div class="bad"><b>Bug, now fixed</b>Without the 3-point primary-name bonus, the 2001 film ranked first (105.7 vs 105.5). An exact hit on a title's own name now beats a hit on someone else's alias.</div>
+<h3>Fame must not decide acceptance</h3>
+<p>"Continue Watching" is streaming-UI text, not a title. Its best candidates are <i>They're Watching</i> and <i>He's Watching</i>, at similarity 69. Popular films would gain a few rank points, but rank never decides acceptance: 69 is below 80, so the answer is "no match".</p>
+<h3>Years mean different things for series</h3>
+<p>A streaming menu often shows the latest season's year: <i>The Crown</i> shows 2023, but IMDb lists it as starting in 2016. A series therefore matches any year it was running. A movie must match its release year within one year, and a mismatch costs 25 points, enough to reject.</p>
+<h3>More titles can mean worse answers</h3>
+<p>An index with every title over 100 votes (208k titles) found nothing new on the test set but produced one <b>wrong</b> match, and was twice the size and about 40% slower. A bigger catalog gives fuzzy matching more ways to be wrong.</p>
+<h3>Fail loudly</h3>
+<p>The build refuses to publish an index that looks broken. That check caught the original plan's wrong estimate on the first run, and later a too-strict default in CI. A pipeline that fails visibly is worth more than one that quietly ships bad data.</p>
+<div class="warn"><b>Still open</b>"Godfather Part 2" isn't found, because "2" and "II" aren't treated as the same yet. Brand-new releases with fewer than 500 votes are missing, and lookups at around 40 ms are too slow for a scan that reads ten titles at once. All three are on the roadmap.</div>
+</section>
+<section class="lesson" id="takeaways"><div class="kicker">06</div><h2>Takeaways</h2>
+<ul>
+<li><b>One funnel for every input.</b> Camera, image search and voice all hand text to the same lookup, so improving it improves everything.</li>
+<li><b>Similarity decides; popularity only orders.</b> Separating the two keeps "precision over recall" honest.</li>
+<li><b>Measure, then decide.</b> The vote cutoff, the year rule and the alias fix all came from running the real data, and the original plan's guesses were off.</li>
+<li><b>Build offline, serve read-only.</b> The index is built and checked by a nightly job and swapped in atomically, so the app only ever reads a known-good file.</li>
+</ul>
+<h3>What's next</h3>
+<p>Stage 1 continues with a shared <i>recognizer</i> interface and an evaluation harness. It will compare reading titles with OCR, with a vision language model, by matching poster images, and by voice, all scored on the same labelled TV photos for precision, recall, speed and cost. Follow along in the <a href="https://github.com/ivanfarevalo/kibitz/blob/main/docs/roadmap.md">roadmap</a>, the <a href="https://github.com/ivanfarevalo/kibitz/blob/main/docs/decisions/0005-title-index-sqlite-trigram.md">title-index decision record</a>, and the <a href="https://github.com/ivanfarevalo/kibitz/blob/main/docs/experiments/2026-11-30-title-index-vote-threshold.md">vote-threshold experiment</a>.</p>
+</section>
+<!-- bunko:provenance -->
+<details class="provenance"><summary>How this was made</summary>
+<dl>
+<dt>Created</dt><dd>2026-12-04</dd>
+<dt>Folder</dt><dd>Kibitz repo, <code>reports/</code></dd>
+<dt>Code at</dt><dd><code>893d2ab</code> fix(indexing): lower the sanity floor to 80k titles (#5), plus this document's PR</dd>
+<dt>Data</dt><dd>IMDb non-commercial datasets downloaded 2026-11-29; local index built 2026-11-30 (96,546 titles, 191,810 names, min 500 votes). The CI build on 2026-12-01 had 96,589 titles.</dd>
+<dt>Worked example, pitfalls, chart</dt><dd><code>uv run --project backend python reports/build/worked_example.py</code> → <a href="assets/how-kibitz-works/worked-example.json"><code>assets/how-kibitz-works/worked-example.json</code></a> (candidates, scores, policy, titles per vote cutoff)</dd>
+<dt>Accuracy and latency</dt><dd><code>just eval-lookup</code> (<code>backend/tests/eval/test_lookup_real.py</code>, 34 titles + 5 must-not-match strings); the 100-vote comparison is in <a href="https://github.com/ivanfarevalo/kibitz/blob/main/docs/experiments/2026-11-30-title-index-vote-threshold.md">the experiment record</a>.</dd>
+</dl>
+</details>
+<!-- /bunko:provenance -->
+  </main>
+</div>
