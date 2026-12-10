@@ -18,7 +18,8 @@ serving: see `docs/vision.md`. Current stage and checklists: `docs/roadmap.md`.
 
 `just` lists everything. Main ones: `just dev`, `just test`, `just lint`, `just fix`, `just ci`
 (everything CI runs), `just up` (Compose), `just build-index` (IMDb → `backend/data/imdb.db`),
-`just eval-lookup` (accuracy on the real index). In `backend/`: `uv run pytest`, `uv run pyright`.
+`just eval-lookup` (accuracy on the real index), `just eval-recognizer NAME` (score a
+recognizer on `lab/data/screens`). In `backend/`: `uv run pytest`, `uv run pyright`.
 
 - uv only: `uv add` / `uv add --dev`. Never pip or poetry.
 - Done means `just ci` passes.

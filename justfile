@@ -26,6 +26,10 @@ build-index *args:
 eval-lookup:
     cd backend && uv run pytest -m real_index -s -q
 
+# Score a recognizer on lab/data/screens; report JSON goes to lab/runs/ (oracle/null check the harness)
+eval-recognizer name *args:
+    cd backend && uv run python -m kibitz.evaluation --recognizer {{name}} {{args}}
+
 # Ask the running dev server for one title, e.g. just lookup "stranger things"
 lookup title:
     curl -s --get "http://localhost:8000/api/v1/lookup" --data-urlencode "title={{title}}" | python3 -m json.tool
