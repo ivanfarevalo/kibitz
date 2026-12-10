@@ -1,7 +1,9 @@
 """Compose a text reader (OCR, vision model) with title lookup into a full recognizer."""
 
+from collections.abc import Callable, Iterable
+
 from kibitz.domain.errors import NoConfidentMatchError
-from kibitz.domain.recognition import Recognition, RecognizedTitle
+from kibitz.domain.recognition import Recognition, RecognizedTitle, TextRegion
 from kibitz.ports import TextReader
 from kibitz.services.lookup import LookupService
 
@@ -11,13 +13,21 @@ class TextLookupRecognizer:
 
     A title's confidence is the reader's confidence times the match confidence, so a shaky
     read of a perfect match and a clean read of a shaky match both come out lower. Text that
-    matches nothing confidently is kept in `unmatched_text` for debugging.
+    matches nothing confidently is kept in `unmatched_text` for debugging. An optional
+    `region_filter` drops text that can't be a title (UI labels, durations) before lookup.
     """
 
-    def __init__(self, name: str, reader: TextReader, lookup: LookupService) -> None:
+    def __init__(
+        self,
+        name: str,
+        reader: TextReader,
+        lookup: LookupService,
+        region_filter: Callable[[Iterable[TextRegion]], Iterable[TextRegion]] | None = None,
+    ) -> None:
         self._name = name
         self._reader = reader
         self._lookup = lookup
+        self._region_filter = region_filter
 
     @property
     def name(self) -> str:
@@ -27,7 +37,10 @@ class TextLookupRecognizer:
         reading = self._reader.read(image)
         best: dict[str, RecognizedTitle] = {}
         unmatched: list[str] = []
-        for region in reading.regions:
+        regions = reading.regions
+        if self._region_filter is not None:
+            regions = tuple(self._region_filter(regions))
+        for region in regions:
             try:
                 match = self._lookup.lookup(region.text)
             except NoConfidentMatchError:

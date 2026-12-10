@@ -26,7 +26,8 @@ every strategy is a `Recognizer` (frame → titles with confidence, box, cost). 
 (OCR, vision LLMs) implement `TextReader` and are joined to the lookup by
 `TextLookupRecognizer`. `python -m kibitz.evaluation` scores any recognizer on the labelled
 frames in `lab/data/screens/`: precision, recall, per service, a confidence sweep, latency and
-cost, with a JSON report in `lab/runs/`.
+cost, with a JSON report in `lab/runs/`. The OCR baseline is
+`RapidOcrReader` → `keep_title_like` (drops UI text, durations, numbers) → lookup.
 
 Inside the backend, dependencies point inward only:
 
@@ -40,9 +41,9 @@ main.py is the only module that picks concrete adapters.
 |---|---|---|
 | `api/` | Routes, Pydantic schemas, error mapping, dependencies | Parse, call one service, map the result. No logic. |
 | `services/` | Use cases: `LookupService`, `TextLookupRecognizer`, `evaluate()` (later the scan pipeline) | Orchestrates domain + ports. Pyright strict. |
-| `domain/` | `normalize`, `matching`, `recognition` and `evaluation` types and metrics, errors | No FastAPI, httpx, sqlite3, onnxruntime. Pyright strict. |
+| `domain/` | `normalize`, `matching`, `text_filter`, `recognition` and `evaluation` types and metrics, errors | No FastAPI, httpx, sqlite3, onnxruntime. Pyright strict. |
 | `ports.py` | Protocols: `TitleIndex`, `TextReader`, `Recognizer`, `LabeledDataset` (later `RatingsSource`) | Small, one or two methods each |
-| `adapters/` | `SqliteTitleIndex`, `FolderDataset`, baseline recognizers (later OCR, vision LLM, OMDb) | The only code that talks to the outside world |
+| `adapters/` | `SqliteTitleIndex`, `FolderDataset`, `RapidOcrReader`, baseline recognizers (later vision LLM, OMDb) | The only code that talks to the outside world |
 | `indexing/` | Batch job: IMDb datasets → `imdb.db` | Entry point like `main.py`; reuses `domain.normalize` |
 | `evaluation/` | CLI: score a recognizer, print and save the report | Entry point; its registry is the only place recognizers are wired |
 

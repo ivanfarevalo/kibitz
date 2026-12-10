@@ -31,7 +31,8 @@ Find out what actually works for recognising titles, with numbers. See [lab/READ
 - [ ] Lookup follow-ups: roman numerals, faster candidate search, recent releases under 500 votes
 - [x] `Recognizer` interface + eval harness: precision, recall, p50/p95 latency, cost per scan
       ([ADR 0006](decisions/0006-recognition-interfaces-and-metrics.md); `just eval-recognizer`)
-- [ ] Strategies: OCR baseline · vision LLM (hosted vs open model) · poster-embedding retrieval
+- [x] OCR baseline: RapidOCR → UI-text filter → lookup (`just eval-recognizer rapidocr`); numbers wait on photos
+- [ ] Strategies: vision LLM (hosted vs open model) · poster-embedding retrieval
 - [ ] Voice: Web Speech API vs Whisper, feeding the same matcher
 - [ ] ADR choosing the default strategy (and fallback) from the results
 

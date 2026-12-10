@@ -161,3 +161,14 @@ def test_cli_fails_cleanly_on_empty_or_broken_datasets(
     add_frame(broken, "bad", "{oops")
     assert main(["--recognizer", "null", "--dataset", str(broken)]) == 1
     assert "invalid JSON" in capsys.readouterr().err
+
+
+def test_cli_rapidocr_needs_the_title_index(
+    dataset_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "no-index-here"))
+    assert main(["--recognizer", "rapidocr", "--dataset", str(dataset_dir)]) == 1
+    assert "just build-index" in capsys.readouterr().err
