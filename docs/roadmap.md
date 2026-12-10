@@ -29,7 +29,8 @@ Find out what actually works for recognising titles, with numbers. See [lab/READ
 - [x] Title index: IMDb datasets → SQLite/FTS5 trigram, `normalize` + fuzzy matching, `/lookup`,
       nightly rebuild ([ADR 0005](decisions/0005-title-index-sqlite-trigram.md))
 - [ ] Lookup follow-ups: roman numerals, faster candidate search, recent releases under 500 votes
-- [ ] `Recognizer` interface + eval harness: precision, recall, p50/p95 latency, cost per scan
+- [x] `Recognizer` interface + eval harness: precision, recall, p50/p95 latency, cost per scan
+      ([ADR 0006](decisions/0006-recognition-interfaces-and-metrics.md); `just eval-recognizer`)
 - [ ] Strategies: OCR baseline · vision LLM (hosted vs open model) · poster-embedding retrieval
 - [ ] Voice: Web Speech API vs Whisper, feeding the same matcher
 - [ ] ADR choosing the default strategy (and fallback) from the results

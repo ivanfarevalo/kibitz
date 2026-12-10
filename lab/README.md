@@ -5,6 +5,20 @@ rough and can use heavy dependencies (torch, model SDKs); it gets its own `pypro
 the first experiment lands, so the app image stays lean. Winning approaches graduate into
 `backend/` as adapters behind the `Recognizer` port ([ADR 0004](../docs/decisions/0004-pluggable-recognizers-and-one-eval.md)).
 
+## Scoring recognizers
+
+```sh
+just eval-recognizer oracle   # sanity check: must score precision 100%, recall 100%
+just eval-recognizer null     # sanity check: recall 0%, precision n/a
+```
+
+Each run prints precision, recall, wrong and missed titles (overall and per service), a
+confidence-threshold sweep, latency and cost, and saves a full JSON report to `lab/runs/`.
+Review the listed wrong matches: some will be real titles the label forgot, so fix the label.
+Real recognizers (OCR, vision LLM, ...) are added to the registry in
+`backend/src/kibitz/evaluation/__main__.py` as their adapters land.
+[ADR 0006](../docs/decisions/0006-recognition-interfaces-and-metrics.md) defines the metrics.
+
 ## Dataset: start capturing now
 
 Raw media stays out of git in `lab/data/` (gitignored; moves to S3 later).
