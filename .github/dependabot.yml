@@ -20,3 +20,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # The project pins Python 3.12 (backend/pyproject.toml). Moving the base image to a
+      # newer Python is a deliberate upgrade, not a routine bump (see closed PR #7).
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
