@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     git_sha: str = "local"
     # Holds imdb.db (the title index) and raw downloads; a mounted volume in production.
     data_dir: Path = Path("data")
+    # Claude model for the vision recognizer (evaluation only, for now).
+    vision_model: str = "claude-opus-5-5"
 
     @property
     def is_prod(self) -> bool:

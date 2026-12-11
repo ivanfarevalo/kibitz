@@ -29,7 +29,10 @@ recognizer on `lab/data/screens`). In `backend/`: `uv run pytest`, `uv run pyrig
 ## Rules
 
 - Follow `docs/engineering.md` (conventions, error shape, testing rules).
-- Tests never touch the network (pytest-socket enforces it). Fakes over mocks.
+- Tests never touch the network (pytest-socket enforces it). Fakes over mocks. The one live
+  `claude -p` test runs only with `KIBITZ_LIVE_CLAUDE=1`; never enable it in CI.
+- `ClaudeCliReader` (`claude -p` on the developer's subscription) is for development and
+  evaluation only; anything deployed must use the Anthropic API with its own credentials.
 - Every API failure uses `{"error": {"code", "message"}}`; domain errors subclass `KibitzError`.
 - Precision over recall: when unsure about a match, don't show it.
 - Any change to `normalize`, `matching` or the index build runs `just eval-lookup` (after

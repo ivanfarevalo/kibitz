@@ -27,7 +27,8 @@ every strategy is a `Recognizer` (frame → titles with confidence, box, cost). 
 `TextLookupRecognizer`. `python -m kibitz.evaluation` scores any recognizer on the labelled
 frames in `lab/data/screens/`: precision, recall, per service, a confidence sweep, latency and
 cost, with a JSON report in `lab/runs/`. The OCR baseline is
-`RapidOcrReader` → `keep_title_like` (drops UI text, durations, numbers) → lookup.
+`RapidOcrReader` → `keep_title_like` (drops UI text, durations, numbers) → lookup. The vision
+LLM is `ClaudeCliReader` (`claude -p`, development only, ADR 0008) → lookup.
 
 Inside the backend, dependencies point inward only:
 
@@ -43,7 +44,7 @@ main.py is the only module that picks concrete adapters.
 | `services/` | Use cases: `LookupService`, `TextLookupRecognizer`, `evaluate()` (later the scan pipeline) | Orchestrates domain + ports. Pyright strict. |
 | `domain/` | `normalize`, `matching`, `text_filter`, `recognition` and `evaluation` types and metrics, errors | No FastAPI, httpx, sqlite3, onnxruntime. Pyright strict. |
 | `ports.py` | Protocols: `TitleIndex`, `TextReader`, `Recognizer`, `LabeledDataset` (later `RatingsSource`) | Small, one or two methods each |
-| `adapters/` | `SqliteTitleIndex`, `FolderDataset`, `RapidOcrReader`, baseline recognizers (later vision LLM, OMDb) | The only code that talks to the outside world |
+| `adapters/` | `SqliteTitleIndex`, `FolderDataset`, `RapidOcrReader`, `ClaudeCliReader` (+ shared `claude_vision`), baseline recognizers (later Anthropic API reader, OMDb) | The only code that talks to the outside world |
 | `indexing/` | Batch job: IMDb datasets → `imdb.db` | Entry point like `main.py`; reuses `domain.normalize` |
 | `evaluation/` | CLI: score a recognizer, print and save the report | Entry point; its registry is the only place recognizers are wired |
 

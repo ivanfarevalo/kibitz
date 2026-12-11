@@ -6,6 +6,7 @@ writes the full report as JSON (default: lab/runs/, which is gitignored).
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -51,12 +52,27 @@ def _rapidocr(_dataset: FolderDataset) -> Recognizer:
     return TextLookupRecognizer("rapidocr+lookup", reader, lookup, region_filter=keep_title_like)
 
 
+def _claude_cli(_dataset: FolderDataset) -> Recognizer:
+    """Claude reads the titles via `claude -p` on your subscription (development only).
+
+    No UI-text filter: Claude is asked for titles only, and the filter would drop number titles.
+    """
+    lookup = _lookup()
+    if shutil.which("claude") is None:
+        raise SetupError("the Claude Code CLI (`claude`) isn't on PATH; install it and sign in")
+    from kibitz.adapters.claude_cli_reader import ClaudeCliReader
+
+    model = Settings().vision_model
+    return TextLookupRecognizer(f"claude-cli:{model}+lookup", ClaudeCliReader(model=model), lookup)
+
+
 # Wiring: the only place that picks concrete recognizers. Add new strategies here as their
-# adapters land (vision LLM next).
+# adapters land (an Anthropic API reader next, for deployment).
 RECOGNIZERS: dict[str, Callable[[FolderDataset], Recognizer]] = {
     "oracle": OracleRecognizer,
     "null": lambda _dataset: NullRecognizer(),
     "rapidocr": _rapidocr,
+    "claude-cli": _claude_cli,
 }
 
 
