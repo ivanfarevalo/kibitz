@@ -7,7 +7,7 @@ keeping what still applies. The roadmap decides *what*; this page decides *how*.
 
 | Concern | Tool | Notes |
 |---|---|---|
-| Python, venv, deps | uv | `uv add` / `uv add --dev` only, never pip; `uv.lock` committed |
+| Python, venv, deps | uv | `uv add` / `uv add --dev` only, never pip; `uv.lock` committed. Heavy tools used only for evaluation live in a dependency group (`uv add --group ocr …`): installed by default for development and CI, kept out of the production image (`--no-default-groups`) |
 | Lint + format | Ruff | Config in `backend/pyproject.toml` |
 | Types | Pyright | `standard`; `strict` for `domain/` (and `services/` once it exists) |
 | Tests | pytest, pytest-cov, pytest-socket | Network disabled in tests |

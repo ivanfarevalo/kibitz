@@ -14,19 +14,49 @@ from pathlib import Path
 
 from kibitz.adapters.baseline_recognizers import NullRecognizer, OracleRecognizer
 from kibitz.adapters.folder_dataset import DatasetError, FolderDataset
+from kibitz.adapters.sqlite_index import SqliteTitleIndex
 from kibitz.config import Settings
+from kibitz.domain.text_filter import keep_title_like
 from kibitz.evaluation.report import build_report, format_text
 from kibitz.ports import Recognizer
 from kibitz.services.evaluation import evaluate
+from kibitz.services.lookup import LookupService
+from kibitz.services.recognition import TextLookupRecognizer
 
 # backend/src/kibitz/evaluation/__main__.py -> repository root
 REPO_ROOT = Path(__file__).resolve().parents[4]
 
-# Wiring: the only place that picks concrete recognizers. Real ones (OCR, vision LLM, ...)
-# are added here as their adapters land.
+
+class SetupError(Exception):
+    """A recognizer can't be built (missing index or package). The message says how to fix it."""
+
+
+def _lookup() -> LookupService:
+    index = SqliteTitleIndex(Settings().imdb_db_path)
+    if index.info() is None:
+        raise SetupError(
+            f"title index not found at {Settings().imdb_db_path}; run `just build-index`"
+        )
+    return LookupService(index)
+
+
+def _rapidocr(_dataset: FolderDataset) -> Recognizer:
+    lookup = _lookup()
+    try:
+        from kibitz.adapters.rapidocr_reader import RapidOcrReader
+
+        reader = RapidOcrReader()
+    except ImportError as exc:
+        raise SetupError("RapidOCR isn't installed; run `uv sync` (the ocr group)") from exc
+    return TextLookupRecognizer("rapidocr+lookup", reader, lookup, region_filter=keep_title_like)
+
+
+# Wiring: the only place that picks concrete recognizers. Add new strategies here as their
+# adapters land (vision LLM next).
 RECOGNIZERS: dict[str, Callable[[FolderDataset], Recognizer]] = {
     "oracle": OracleRecognizer,
     "null": lambda _dataset: NullRecognizer(),
+    "rapidocr": _rapidocr,
 }
 
 
@@ -58,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         dataset = FolderDataset(args.dataset)
         recognizer = RECOGNIZERS[args.recognizer](dataset)
         outcomes = evaluate(recognizer, dataset)
-    except DatasetError as exc:
+    except (DatasetError, SetupError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     if not outcomes:

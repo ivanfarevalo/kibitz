@@ -24,6 +24,16 @@ dev = [
     "pytest-socket>=0.8.1",
     "ruff>=0.17.6",
 ]
+ocr = [
+    "onnxruntime>=1.32.0",
+    "rapidocr>=3.10.1",
+]
+
+# ---------------------------------------------------------------- uv
+[tool.uv]
+# dev and ocr install by default for development and CI. The production image uses
+# --no-default-groups, so the ~180 MB OCR stack stays out of it until the API needs OCR.
+default-groups = ["dev", "ocr"]
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]

@@ -15,12 +15,12 @@ WORKDIR /app
 # Dependencies first, so code changes don't invalidate this layer.
 COPY backend/pyproject.toml backend/uv.lock backend/.python-version ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-project
+    uv sync --frozen --no-default-groups --no-install-project
 
 COPY backend/README.md ./
 COPY backend/src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable
+    uv sync --frozen --no-default-groups --no-editable
 
 # ---------------------------------------------------------------- runtime
 FROM python:3.12-slim

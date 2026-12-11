@@ -26,3 +26,9 @@ class IndexUnavailableError(KibitzError):
     """The title index hasn't been built or can't be opened."""
 
     code: ClassVar[str] = "index_unavailable"
+
+
+class InvalidImageError(KibitzError):
+    """The uploaded bytes aren't an image we can decode (JPEG, PNG, WebP)."""
+
+    code: ClassVar[str] = "invalid_image"

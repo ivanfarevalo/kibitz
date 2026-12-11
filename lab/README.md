@@ -10,12 +10,17 @@ the first experiment lands, so the app image stays lean. Winning approaches grad
 ```sh
 just eval-recognizer oracle   # sanity check: must score precision 100%, recall 100%
 just eval-recognizer null     # sanity check: recall 0%, precision n/a
+just eval-recognizer rapidocr # OCR baseline: RapidOCR (CPU) -> UI-text filter -> title lookup
 ```
+
+`rapidocr` needs the title index (`just build-index`); its models ship with the package, so it
+runs offline. On 3 synthetic frames (flat rendered text, 2026-12-10) it found 10/10 titles with
+0 wrong at ~0.5 s per frame. Real TV photos are the real test.
 
 Each run prints precision, recall, wrong and missed titles (overall and per service), a
 confidence-threshold sweep, latency and cost, and saves a full JSON report to `lab/runs/`.
 Review the listed wrong matches: some will be real titles the label forgot, so fix the label.
-Real recognizers (OCR, vision LLM, ...) are added to the registry in
+New recognizers (vision LLM next) are added to the registry in
 `backend/src/kibitz/evaluation/__main__.py` as their adapters land.
 [ADR 0006](../docs/decisions/0006-recognition-interfaces-and-metrics.md) defines the metrics.
 

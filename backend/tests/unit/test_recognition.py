@@ -1,3 +1,5 @@
+from collections.abc import Iterable
+
 import pytest
 from factories import make_title
 from fakes import FakeTextReader, FakeTitleIndex
@@ -53,3 +55,19 @@ def test_reading_cost_is_passed_through() -> None:
 
 def test_name() -> None:
     assert recognizer([]).name == "fake+lookup"
+
+
+def test_region_filter_runs_before_lookup() -> None:
+    lookup = LookupService(FakeTitleIndex([STRANGER, OZARK]))
+    reader = FakeTextReader([TextRegion("Play", 0.99), TextRegion("Ozark", 0.9)])
+    seen: list[str] = []
+
+    def only_ozark(regions: Iterable[TextRegion]) -> list[TextRegion]:
+        regions = list(regions)
+        seen.extend(r.text for r in regions)
+        return [r for r in regions if r.text == "Ozark"]
+
+    result = TextLookupRecognizer("f", reader, lookup, region_filter=only_ozark).recognize(b"i")
+    assert seen == ["Play", "Ozark"]
+    assert [t.imdb_id for t in result.titles] == ["tt5071412"]
+    assert result.unmatched_text == ()  # filtered text isn't "unmatched"
