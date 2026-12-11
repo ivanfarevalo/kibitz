@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kibitz annotator</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="bar">
+    <strong class="brand">Kibitz annotator</strong>
+    <select id="image-select" aria-label="Photo"></select>
+    <span id="position" class="muted"></span>
+    <button id="prev" title="Previous photo (←)">←</button>
+    <button id="next" title="Next photo (→)">→</button>
+    <span class="sep"></span>
+    <div class="modes" role="group" aria-label="Tool">
+      <button data-mode="select" title="Select, move and resize (V)">Select <kbd>V</kbd></button>
+      <button data-mode="tile" title="Drag to draw a tile box (B)">Tile <kbd>B</kbd></button>
+      <button data-mode="screen" title="Click the 4 corners of the TV screen (Q)">Screen <kbd>Q</kbd></button>
+    </div>
+    <button id="suggest" title="OCR the whole photo and add every confident title">Suggest from OCR</button>
+    <label class="check"><input type="checkbox" id="auto-ocr" checked> OCR new boxes</label>
+    <span class="grow"></span>
+    <button id="import" title="Import new photos from lab/data/inbox">Import inbox</button>
+    <button id="save" class="primary" title="Save (Ctrl/Cmd+S)">Save</button>
+    <span id="status" class="status" role="status"></span>
+  </header>
+
+  <main class="layout">
+    <section class="stage" id="stage">
+      <canvas id="canvas"></canvas>
+      <div id="empty" class="empty" hidden>
+        <p><b>No photos yet.</b></p>
+        <p>Drop phone photos (HEIC or JPEG) into <code>lab/data/inbox/</code>, then click <b>Import inbox</b>.</p>
+      </div>
+    </section>
+
+    <aside class="side">
+      <div class="meta">
+        <label>Service <select id="service"></select></label>
+        <label>Notes <input id="notes" placeholder="glare, angle, distance, lighting…"></label>
+        <div id="screen-info" class="muted"></div>
+      </div>
+      <ol id="items" class="items"></ol>
+      <details class="help">
+        <summary>How to label</summary>
+        <ul>
+          <li><kbd>Q</kbd> then click the TV's 4 corners (any order).</li>
+          <li><kbd>B</kbd> then drag a box around each tile; OCR suggests the title.</li>
+          <li>Pick a suggestion, search, or leave a tile unidentified if you can't tell.</li>
+          <li><kbd>V</kbd> to move or resize; <kbd>Delete</kbd> removes the selected box.</li>
+          <li><kbd>←</kbd> <kbd>→</kbd> change photo (saves automatically); <kbd>Ctrl/Cmd</kbd>+<kbd>S</kbd> saves.</li>
+        </ul>
+      </details>
+    </aside>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

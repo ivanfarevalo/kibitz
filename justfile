@@ -8,6 +8,7 @@ default:
 # First-time setup: Python deps and git hooks
 setup:
     cd backend && uv sync
+    cd tools/annotator && uv sync
     uvx pre-commit install --install-hooks --hook-type pre-commit --hook-type pre-push
 
 # API with auto-reload on http://localhost:8000 (docs at /docs)
@@ -25,6 +26,14 @@ build-index *args:
 # Lookup accuracy and latency against the real index (run build-index first)
 eval-lookup:
     cd backend && uv run pytest -m real_index -s -q
+
+# Label TV photos: imports lab/data/inbox, then serves the annotator on http://127.0.0.1:8010
+annotate *args:
+    cd tools/annotator && uv run kibitz-annotator {{args}}
+
+# Lint, type-check and test the annotator tool (tools/annotator)
+check-annotator:
+    cd tools/annotator && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q
 
 # Score a recognizer on lab/data/screens; report JSON goes to lab/runs/ (oracle/null check the harness)
 eval-recognizer name *args:
@@ -62,4 +71,4 @@ hooks:
     uvx pre-commit run --all-files
 
 # Everything CI runs, in the same order
-ci: lint test docker-build
+ci: lint test check-annotator docker-build

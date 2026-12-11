@@ -32,6 +32,11 @@ repos:
       - id: uv-lock
         files: ^backend/(pyproject\.toml|uv\.lock)$
         args: [--project, backend, --check]
+      - id: uv-lock
+        alias: uv-lock-annotator
+        name: uv-lock (annotator)
+        files: ^tools/annotator/(pyproject\.toml|uv\.lock)$
+        args: [--project, tools/annotator, --check]
 
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.0

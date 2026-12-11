@@ -24,39 +24,41 @@ New recognizers (vision LLM next) are added to the registry in
 `backend/src/kibitz/evaluation/__main__.py` as their adapters land.
 [ADR 0006](../docs/decisions/0006-recognition-interfaces-and-metrics.md) defines the metrics.
 
-## Dataset: start capturing now
+## Dataset: capture and label
 
-Raw media stays out of git in `lab/data/` (gitignored; moves to S3 later).
+Label with the annotator ([tools/annotator](../tools/annotator/README.md), ADR 0007):
 
-```
-lab/data/screens/
-  2026-12-01-netflix-home-01.jpg
-  2026-12-01-netflix-home-01.json
-lab/data/clips/
-  2026-12-01-prime-browse-01.mp4
-  2026-12-01-prime-browse-01.json
+```sh
+just annotate   # drop phone photos into lab/data/inbox/ first; opens http://127.0.0.1:8010
 ```
 
-Sidecar label (one per photo or clip):
+It imports photos (HEIC/JPEG → upright JPEG, metadata and GPS stripped) into
+`lab/data/screens/` and writes one JSON label next to each, both gitignored:
 
 ```json
 {
+  "schema_version": 2,
   "service": "netflix",
-  "device": "iphone",
   "notes": "evening, lamp glare top-left",
+  "screen": {"corners": [[0.08, 0.12], [0.93, 0.10], [0.95, 0.88], [0.06, 0.90]]},
   "titles": [
-    {"imdb_id": "tt0903747", "title": "Breaking Bad"},
-    {"imdb_id": "tt4574334", "title": "Stranger Things"}
-  ]
+    {"imdb_id": "tt4574334", "title": "Stranger Things", "box": {"x": 0.12, "y": 0.41, "w": 0.18, "h": 0.06}}
+  ],
+  "unidentified": [{"box": {"x": 0.50, "y": 0.41, "w": 0.18, "h": 0.06}, "note": "too blurry"}]
 }
 ```
 
-List only titles a person can read or recognise in the image. For clips, label the titles that
-appear at any point.
+- **Screen:** the TV's 4 corners (top-left, top-right, bottom-right, bottom-left).
+- **Titles:** a box around every tile you can identify, with its IMDb title.
+- **Unidentified:** tiles you can see but can't name (still useful for training a tile detector).
 
-**Capture checklist.** Aim for 30+ photos and 5+ short clips (10–20 s of scrolling):
+All coordinates are fractions (0–1) of the photo. The harness scores `titles[].imdb_id`; boxes and
+corners are for later stages (AR placement, model training).
+
+**Capture checklist.** Aim for 30+ photos (10 is enough for a first signal) and, later, a few
+short clips:
 
 - Services: Netflix, Prime Video, Disney+, Max (plus any others you use)
 - Screens: home rows, a focused tile with the big title art, search results, genre pages
 - Conditions: straight on and at an angle, near and far, lights on and off, some glare
-- Hold the phone the way you would really use the app; don't stage perfect shots
+- Take them with your phone from the couch, the way you'd really use the app; no screenshots

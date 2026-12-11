@@ -1,0 +1,45 @@
+# 0007. A custom annotator, with tile boxes and screen corners from day one
+
+- **Status:** accepted
+- **Date:** 2026-12-10
+
+## Context
+
+The evaluation harness ([ADR 0006](0006-recognition-interfaces-and-metrics.md)) needs labelled TV
+photos, and the v1 label format listed only IMDb IDs. Looking up IDs by hand is tedious, and
+later stages need more: tile boxes for AR placement (Stage 6) and for training or distilling
+models (Stage 5), and the screen outline to undo perspective. Phone photos also arrive as HEIC,
+stored sideways (EXIF rotation) and carrying GPS location.
+
+## Decision
+
+- **A small custom labelling tool,** `tools/annotator/`: its own uv project in this repo, not
+  part of the product or its image. It imports `kibitz` as a path dependency to reuse the title
+  index, lookup, OCR adapter and UI-text filter. A FastAPI server on 127.0.0.1 serves one canvas
+  page (plain ES modules).
+- **Model-assisted labelling:** a new tile box runs OCR and the lookup, and a confident match is
+  assigned automatically. Ranked suggestions (with the alias that matched), IMDb search,
+  "Suggest from OCR" for the whole photo, and IMDb details with a link support fast checking.
+- **Label schema v2,** a superset of v1: optional `box` per title; `unidentified` tiles (box,
+  no ID); `screen.corners` (4 points, TL/TR/BR/BL); `schema_version`; `updated_at`. All
+  coordinates are 0–1 fractions of the upright photo. The harness is unchanged and still reads v1.
+- **An inbox:** raw photos are converted on import to upright, metadata-free JPEGs (≤ 2048 px),
+  named by date; originals are kept.
+
+## Alternatives considered
+
+| Option | Pros | Cons |
+|---|---|---|
+| Label Studio / CVAT | Mature box tools | No IMDb lookup or OCR pre-fill without custom backends; export conversion; extra service |
+| Hand-written JSON (v1) | Nothing to build | Slow, no boxes, error-prone IDs |
+| A separate repository | Fully decoupled | Would need to vendor or publish `kibitz` to reuse the index and OCR; schema could drift |
+| **Custom tool in this repo** | Exact format, pre-fill from the product's own pipeline, versioned with the harness | Code to maintain (~1 day to build) |
+
+## Consequences
+
+- Labelling throughput depends mostly on OCR pre-fill quality, which is itself what's being
+  measured; the wrong-match list and manual search cover its misses.
+- Boxes and screen corners accumulate from the first photo, ready for localization metrics and
+  model training.
+- Next: deterministic tile detection (OpenCV rectangles) to pre-draw boxes; reverse image search
+  per tile once the poster-embedding index exists.
