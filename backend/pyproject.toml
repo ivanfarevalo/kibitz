@@ -75,7 +75,10 @@ testpaths = ["tests"]
 pythonpath = ["tests"]
 # No network in tests: pytest-socket fails any test that opens an internet socket.
 addopts = "-ra --strict-markers --disable-socket --allow-unix-socket"
-markers = ["real_index: needs the real title index from `just build-index` (skipped otherwise)"]
+markers = [
+    "real_index: needs the real title index from `just build-index` (skipped otherwise)",
+    "live_claude: calls the real `claude -p` on your subscription; runs only with KIBITZ_LIVE_CLAUDE=1",
+]
 
 [tool.coverage.run]
 source = ["kibitz"]

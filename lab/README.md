@@ -11,7 +11,13 @@ the first experiment lands, so the app image stays lean. Winning approaches grad
 just eval-recognizer oracle   # sanity check: must score precision 100%, recall 100%
 just eval-recognizer null     # sanity check: recall 0%, precision n/a
 just eval-recognizer rapidocr # OCR baseline: RapidOCR (CPU) -> UI-text filter -> title lookup
+just eval-recognizer claude-cli  # Claude reads the titles (claude -p, your subscription) -> lookup
 ```
+
+`claude-cli` needs the Claude Code CLI signed in to your subscription; it's for development only
+(ADR 0008). Pick the model with `VISION_MODEL` (default `claude-opus-5-5`). Its cost column is the
+API-equivalent cost, not a charge on a subscription. On the same 3 synthetic frames: 10/10 titles,
+0 wrong, ~6.8 s and ~$0.023 per frame (RapidOCR: 10/10, ~0.5 s, free).
 
 `rapidocr` needs the title index (`just build-index`); its models ship with the package, so it
 runs offline. On 3 synthetic frames (flat rendered text, 2026-12-10) it found 10/10 titles with
@@ -20,7 +26,7 @@ runs offline. On 3 synthetic frames (flat rendered text, 2026-12-10) it found 10
 Each run prints precision, recall, wrong and missed titles (overall and per service), a
 confidence-threshold sweep, latency and cost, and saves a full JSON report to `lab/runs/`.
 Review the listed wrong matches: some will be real titles the label forgot, so fix the label.
-New recognizers (vision LLM next) are added to the registry in
+New recognizers (an Anthropic API reader next) are added to the registry in
 `backend/src/kibitz/evaluation/__main__.py` as their adapters land.
 [ADR 0006](../docs/decisions/0006-recognition-interfaces-and-metrics.md) defines the metrics.
 

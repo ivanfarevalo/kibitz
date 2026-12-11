@@ -33,7 +33,8 @@ Find out what actually works for recognising titles, with numbers. See [lab/READ
 - [x] `Recognizer` interface + eval harness: precision, recall, p50/p95 latency, cost per scan
       ([ADR 0006](decisions/0006-recognition-interfaces-and-metrics.md); `just eval-recognizer`)
 - [x] OCR baseline: RapidOCR → UI-text filter → lookup (`just eval-recognizer rapidocr`); numbers wait on photos
-- [ ] Strategies: vision LLM (hosted vs open model) · poster-embedding retrieval
+- [x] Vision LLM: Claude via `claude -p` for development (`just eval-recognizer claude-cli`, [ADR 0008](decisions/0008-claude-vision-via-cli-for-development.md)); API reader for deployment later
+- [ ] Strategies: open vision model on the RTX 3070 · poster-embedding retrieval
 - [ ] Voice: Web Speech API vs Whisper, feeding the same matcher
 - [ ] ADR choosing the default strategy (and fallback) from the results
 
