@@ -4,7 +4,7 @@
 
 /** @typedef {{x: number, y: number, w: number, h: number}} Box */
 /** @typedef {{imdb_id: string, title: string, year: number|null, type: string, rating: number, votes: number, similarity: number, confident: boolean, source_text: string, imdb_url: string, box?: Box|null}} Suggestion */
-/** @typedef {{id: number, box: Box|null, imdb_id: string|null, title: string|null, meta: any, ocr: {lines: string[], suggestions: Suggestion[]}|null, ocrLoading: boolean, results: Suggestion[]}} Item */
+/** @typedef {{id: number, box: Box|null, imdb_id: string|null, title: string|null, meta: any, ocr: {lines: string[], suggestions: Suggestion[]}|null, ocrLoading: boolean, results: Suggestion[], query?: string}} Item */
 
 const $ = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (document.querySelector(sel));
 const canvas = /** @type {HTMLCanvasElement} */ ($("#canvas"));
@@ -195,6 +195,7 @@ function addItem(box, extra = {}) {
 
 /** @param {number|null} id */
 function select(id) {
+  if (state.selected === id) return; // already selected: redrawing would only steal focus
   state.selected = id;
   draw();
   renderItems();
@@ -480,19 +481,22 @@ function renderItem(item, i) {
   const clear = el("button", { textContent: "Clear title", hidden: !item.imdb_id });
   clear.addEventListener("click", (e) => { e.stopPropagation(); unassign(item); });
 
-  const search = /** @type {HTMLInputElement} */ (el("input", { placeholder: "Search IMDb titles…" }));
+  const search = /** @type {HTMLInputElement} */ (el("input", { placeholder: "Search IMDb titles…", value: item.query ?? "" }));
+  search.dataset.item = String(item.id);
   const results = el("ul", { className: "results", hidden: !item.results.length });
   item.results.forEach((s) => {
     results.append(resultRow(item, s));
   });
   let timer = 0;
   search.addEventListener("input", () => {
+    item.query = search.value; // kept across redraws
     clearTimeout(timer);
     timer = window.setTimeout(async () => {
       const q = search.value.trim();
-      item.results = q ? await api(`/api/search?q=${enc(q)}`) : [];
-      results.replaceChildren(...item.results.map((s) => resultRow(item, s)));
-      results.hidden = !item.results.length;
+      const found = q ? await api(`/api/search?q=${enc(q)}`) : [];
+      if ((item.query ?? "").trim() !== q) return; // typed on since: a newer search is coming
+      item.results = found;
+      renderItems(); // this card may have been redrawn meanwhile; focus and caret are kept
     }, 200);
   });
   search.addEventListener("keydown", (e) => {
@@ -529,8 +533,21 @@ function renderItem(item, i) {
 
 function renderItems() {
   const list = $("#items");
+  // Redraws happen while you type (OCR finishing on other tiles, selecting this one): keep the
+  // search box you're typing in focused, with its cursor where it was.
+  const active = document.activeElement;
+  const typing = active instanceof HTMLInputElement && list.contains(active) ? active : null;
+  const focusedItem = typing?.dataset.item;
+  const caret = [typing?.selectionStart ?? null, typing?.selectionEnd ?? null];
   list.replaceChildren(...state.items.map(renderItem));
   if (!state.items.length && state.img) list.append(el("li", { className: "muted", textContent: "No tiles yet: press B and drag around a title tile." }));
+  if (focusedItem) {
+    const again = /** @type {HTMLInputElement|null} */ (list.querySelector(`input[data-item="${focusedItem}"]`));
+    if (again) {
+      again.focus({ preventScroll: true });
+      if (caret[0] != null && caret[1] != null) again.setSelectionRange(caret[0], caret[1]);
+    }
+  }
 }
 
 /** @param {number} id */
