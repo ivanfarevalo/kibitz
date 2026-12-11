@@ -39,8 +39,16 @@ where a Claude subscription and the Claude Code CLI are already set up; there is
 
 ## Consequences
 
-- On 3 synthetic frames: 10/10 titles, 0 wrong, ~6.8 s and ~$0.023 (API-equivalent) per frame,
-  vs RapidOCR at 10/10 and ~0.5 s. Real photos will decide between them.
+- On 3 synthetic frames (flat rendered text, real 96k-title index):
+
+  | Recognizer | Titles | Wrong | p50 per frame | Cost per frame (API-equivalent) |
+  |---|---|---|---|---|
+  | RapidOCR + lookup | 10/10 | 0 | ~0.5 s | $0 |
+  | Claude Opus 5.5 (`claude -p`) + lookup | 10/10 | 0 | ~6.8 s | ~$0.023 |
+  | Claude Haiku 5.5 (`claude -p`) + lookup | 10/10 | 0 | ~4.4 s | ~$0.0008 |
+
+  Synthetic text is easy for all three; real photos will separate them. If Haiku holds up on
+  real photos, it's ~28x cheaper than Opus per frame.
 - The API reader is a transport swap: same prompt, schema, sizing and box conversion.
 - A live test exists but only runs with `KIBITZ_LIVE_CLAUDE=1`, so CI and `just test` never spend
   subscription usage.

@@ -16,8 +16,9 @@ just eval-recognizer claude-cli  # Claude reads the titles (claude -p, your subs
 
 `claude-cli` needs the Claude Code CLI signed in to your subscription; it's for development only
 (ADR 0008). Pick the model with `VISION_MODEL` (default `claude-opus-5-5`). Its cost column is the
-API-equivalent cost, not a charge on a subscription. On the same 3 synthetic frames: 10/10 titles,
-0 wrong, ~6.8 s and ~$0.023 per frame (RapidOCR: 10/10, ~0.5 s, free).
+API-equivalent cost, not a charge on a subscription. On the same 3 synthetic frames, all found
+10/10 titles with 0 wrong: RapidOCR ~0.5 s and free; Opus 5.5 ~6.8 s and ~$0.023 per frame;
+Haiku 5.5 (`VISION_MODEL=claude-haiku-5-5`) ~4.4 s and ~$0.0008 per frame.
 
 `rapidocr` needs the title index (`just build-index`); its models ship with the package, so it
 runs offline. On 3 synthetic frames (flat rendered text, 2026-12-10) it found 10/10 titles with
