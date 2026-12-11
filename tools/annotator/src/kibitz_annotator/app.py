@@ -12,8 +12,9 @@ from kibitz.domain.errors import InvalidImageError
 from kibitz.domain.recognition import Box
 from pydantic import BaseModel
 
+from kibitz_annotator.detect import detect_screen, detect_tiles
 from kibitz_annotator.images import import_inbox, list_images
-from kibitz_annotator.labels import SERVICES, BoxLabel, Label, load_label, save_label
+from kibitz_annotator.labels import SERVICES, BoxLabel, Label, ScreenLabel, load_label, save_label
 from kibitz_annotator.suggest import Suggester, describe
 
 STATIC = Path(__file__).parent / "static"
@@ -28,6 +29,14 @@ class Config:
 
 class OcrRequest(BaseModel):
     box: BoxLabel
+
+
+class ScreenRequest(BaseModel):
+    prior: ScreenLabel | None = None  # corners of the screen in an earlier photo, to search near
+
+
+class TilesRequest(BaseModel):
+    screen: ScreenLabel
 
 
 def _to_box(b: BoxLabel) -> Box:
@@ -108,6 +117,32 @@ def create_app(config: Config) -> FastAPI:
     def ocr_photo(name: str) -> dict[str, Any]:
         image = image_path(name).read_bytes()
         return {"suggestions": [_suggestion(s) for s in suggester.ocr_photo(image)]}
+
+    @app.get("/api/images/{name}/prior-screen")
+    def prior_screen(name: str) -> dict[str, Any]:
+        """Screen corners from the nearest earlier photo that has them (else the nearest later one):
+        photos taken from the same spot share the TV's position."""
+        names = [p.name for p in list_images(config.screens)]
+        image_path(name)  # 404 for unknown names
+        i = names.index(name)
+        for other in [*reversed(names[:i]), *names[i + 1 :]]:
+            label = load_label(config.screens / other)
+            if label.screen is not None:
+                return {"from": other, "corners": label.screen.corners}
+        return {"from": None, "corners": None}
+
+    @app.post("/api/images/{name}/detect-screen")
+    def find_screen(name: str, request: ScreenRequest) -> dict[str, Any]:
+        prior = request.prior.corners if request.prior else None
+        guess = detect_screen(image_path(name).read_bytes(), prior)
+        if guess is None:
+            return {"corners": None, "score": 0.0}
+        return {"corners": guess.corners, "score": guess.score}
+
+    @app.post("/api/images/{name}/detect-tiles")
+    def find_tiles(name: str, request: TilesRequest) -> dict[str, Any]:
+        tiles = detect_tiles(image_path(name).read_bytes(), request.screen.corners)
+        return {"tiles": [{"box": asdict(t.box), "score": t.score} for t in tiles]}
 
     @app.get("/api/search")
     def search(q: Annotated[str, Query(min_length=1, max_length=200)]) -> list[dict[str, Any]]:

@@ -19,6 +19,8 @@ const state = {
   /** @type {HTMLImageElement|null} */ img: null,
   /** @type {Item[]} */ items: [],
   /** @type {[number, number][]|null} */ screen: null,
+  screenSuggested: false, // pre-filled from another photo; saved only once accepted
+  screenSource: "",
   /** @type {number|null} */ selected: null,
   mode: "select",
   dirty: false,
@@ -119,13 +121,15 @@ function draw() {
 
   if (state.screen?.length) {
     ctx.strokeStyle = "#6b9fe0";
-    ctx.fillStyle = "rgba(107, 159, 224, 0.10)";
+    ctx.fillStyle = state.screenSuggested ? "rgba(107, 159, 224, 0.04)" : "rgba(107, 159, 224, 0.10)";
     ctx.lineWidth = 2;
+    ctx.setLineDash(state.screenSuggested ? [10, 6] : []);
     ctx.beginPath();
     state.screen.forEach(([x, y], i) => (i ? ctx.lineTo(x * w, y * h) : ctx.moveTo(x * w, y * h)));
     if (state.screen.length === 4) ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    ctx.setLineDash([]);
     for (const [x, y] of state.screen) dot(x * w, y * h, "#6b9fe0");
   }
 
@@ -248,8 +252,10 @@ canvas.addEventListener("mousedown", (e) => {
     state.screen.push([round(p.x), round(p.y)]);
     if (state.screen.length === 4) {
       state.screen = orderCorners(state.screen);
+      state.screenSuggested = false;
       setMode("select");
       status("Screen corners set");
+      afterScreenSet();
     }
     markDirty();
     renderMeta();
@@ -319,13 +325,109 @@ window.addEventListener("mouseup", () => {
     } else draw();
   } else if (d.kind === "screen-corner") {
     state.screen = state.screen && orderCorners(state.screen);
+    const wasSuggested = state.screenSuggested;
+    state.screenSuggested = false;
     markDirty();
+    renderMeta();
     draw();
+    if (wasSuggested) afterScreenSet();
   } else if (d.moved) {
     markDirty();
     renderItems();
   }
 });
+
+// ------------------------------------------------------------------ detection
+
+/** IoU of two boxes. @param {Box} a @param {Box} b */
+function boxIou(a, b) {
+  const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+  const iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  const inter = ix * iy;
+  return inter / (a.w * a.h + b.w * b.h - inter);
+}
+
+/** Pre-fill the screen from the nearest photo that has one, refined by detection. @param {string} name */
+async function suggestScreen(name) {
+  const prior = await api(`/api/images/${enc(name)}/prior-screen`);
+  if (current() !== name) return; // the user moved on
+  if (!prior.corners) {
+    const guess = await api(`/api/images/${enc(name)}/detect-screen`, { method: "POST", body: JSON.stringify({ prior: null }) });
+    if (current() !== name || !guess.corners || state.screen) return;
+    state.screen = guess.corners;
+    state.screenSource = "detection";
+  } else {
+    const guess = await api(`/api/images/${enc(name)}/detect-screen`, { method: "POST", body: JSON.stringify({ prior: { corners: prior.corners } }) });
+    if (current() !== name || state.screen) return;
+    state.screen = guess.corners ?? prior.corners;
+    state.screenSource = `${prior.from}${guess.corners ? " (refined)" : ""}`;
+  }
+  state.screenSuggested = true;
+  renderMeta();
+  draw();
+  status(`Screen suggested from ${state.screenSource}: Enter to accept, or drag a corner`);
+}
+
+function acceptScreen() {
+  if (!state.screenSuggested) return;
+  state.screenSuggested = false;
+  markDirty();
+  renderMeta();
+  draw();
+  afterScreenSet();
+}
+
+async function detectScreen() {
+  const name = current();
+  if (!name) return;
+  status("Detecting the screen…");
+  const prior = state.screen?.length === 4 ? { corners: state.screen } : null;
+  const guess = await api(`/api/images/${enc(name)}/detect-screen`, { method: "POST", body: JSON.stringify({ prior }) });
+  if (current() !== name) return;
+  if (!guess.corners) {
+    status("No screen outline found: click its corners with Q", "error");
+    return;
+  }
+  state.screen = guess.corners;
+  state.screenSuggested = true;
+  state.screenSource = "detection";
+  renderMeta();
+  draw();
+  status("Screen detected: Enter to accept, or drag a corner");
+}
+
+function afterScreenSet() {
+  if (/** @type {HTMLInputElement} */ ($("#auto-tiles")).checked) findTiles();
+}
+
+async function findTiles() {
+  const name = current();
+  if (!name || state.screen?.length !== 4) {
+    status("Set the screen first (Q or D)", "error");
+    return;
+  }
+  status("Finding tiles…");
+  const { tiles } = await api(`/api/images/${enc(name)}/detect-tiles`, { method: "POST", body: JSON.stringify({ screen: { corners: state.screen } }) });
+  if (current() !== name) return;
+  /** @type {Item[]} */
+  const added = [];
+  for (const t of tiles) {
+    if (state.items.some((it) => it.box && boxIou(it.box, t.box) >= 0.5)) continue;
+    added.push(addItem(t.box));
+  }
+  if (added.length) markDirty();
+  draw();
+  renderItems();
+  status(`Found ${tiles.length} tile(s), added ${added.length} new`);
+  if (/** @type {HTMLInputElement} */ ($("#auto-ocr")).checked) {
+    for (const [i, item] of added.entries()) {
+      if (current() !== name) return;
+      status(`Reading tile ${i + 1}/${added.length}…`);
+      await runOcr(item);
+    }
+    status(`Found ${tiles.length} tile(s), added ${added.length}; OCR done`);
+  }
+}
 
 // ------------------------------------------------------------------ sidebar
 
@@ -338,7 +440,14 @@ function el(tag, props = {}, children = []) {
 
 function renderMeta() {
   const svc = /** @type {HTMLSelectElement} */ ($("#service"));
-  $("#screen-info").textContent = state.screen?.length === 4 ? "Screen: 4 corners set" : "Screen: not set (Q, then click 4 corners)";
+  const info = $("#screen-info");
+  if (state.screen?.length === 4 && state.screenSuggested) {
+    const accept = el("button", { textContent: "Accept", title: "Keep these corners (Enter)" });
+    accept.addEventListener("click", acceptScreen);
+    info.replaceChildren(`Screen: suggested from ${state.screenSource} `, accept);
+  } else {
+    info.textContent = state.screen?.length === 4 ? "Screen: 4 corners set" : "Screen: not set (Q to click corners, D to detect)";
+  }
   svc.disabled = !state.img;
 }
 
@@ -438,7 +547,7 @@ function toLabel() {
     schema_version: 2,
     service: /** @type {HTMLSelectElement} */ ($("#service")).value,
     notes: /** @type {HTMLInputElement} */ ($("#notes")).value,
-    screen: state.screen?.length === 4 ? { corners: state.screen } : null,
+    screen: state.screen?.length === 4 && !state.screenSuggested ? { corners: state.screen } : null,
     titles: state.items.filter((it) => it.imdb_id).map((it) => ({ imdb_id: it.imdb_id, title: it.title, box: it.box })),
     unidentified: state.items.filter((it) => !it.imdb_id && it.box).map((it) => ({ box: it.box, note: "" })),
   };
@@ -472,6 +581,8 @@ async function openImage(i) {
   state.items = [];
   state.selected = null;
   state.screen = label.screen?.corners ?? null;
+  state.screenSuggested = false;
+  state.screenSource = "";
   for (const t of label.titles) addItem(t.box ?? null, { imdb_id: t.imdb_id, title: t.title });
   for (const u of label.unidentified) addItem(u.box);
   /** @type {HTMLSelectElement} */ ($("#service")).value = state.services.includes(label.service) ? label.service : "other";
@@ -488,6 +599,7 @@ async function openImage(i) {
   layout();
   renderItems();
   status(`${name}${label.updated_at ? ` · saved ${label.updated_at.slice(0, 16).replace("T", " ")}` : " · new"}`);
+  if (!state.screen) suggestScreen(name);
   // Fill in IMDb details for already-labelled titles.
   for (const item of state.items.filter((it) => it.imdb_id && !it.meta)) {
     api(`/api/titles/${enc(/** @type {string} */ (item.imdb_id))}`).then((t) => {
@@ -540,6 +652,8 @@ async function init() {
     status(`Imported ${r.imported.length} photo(s)${r.skipped.length ? `, skipped ${r.skipped.length}` : ""}`);
     await loadImages(r.imported[0] ?? current() ?? "");
   });
+  $("#detect-screen").addEventListener("click", detectScreen);
+  $("#find-tiles").addEventListener("click", findTiles);
   $("#suggest").addEventListener("click", async () => {
     if (!current()) return;
     status("Reading the whole photo…");
@@ -569,6 +683,9 @@ async function init() {
     if (key === "v" || key === "escape") setMode("select");
     else if (key === "b") setMode("tile");
     else if (key === "q") setMode("screen");
+    else if (key === "d") detectScreen();
+    else if (key === "f") findTiles();
+    else if (key === "enter") acceptScreen();
     else if ((key === "delete" || key === "backspace") && state.selected != null) removeItem(state.selected);
     else if (key === "arrowleft") openImage(state.index - 1);
     else if (key === "arrowright") openImage(state.index + 1);

@@ -17,10 +17,15 @@ just annotate      # imports lab/data/inbox, opens http://127.0.0.1:8010
    rotation applied; GPS and everything else stripped), at most 2048 px on the long edge, named
    by the date taken (`2026-12-12-001.jpg`), in `lab/data/screens/`. Originals move to
    `lab/data/inbox/imported/`; nothing is deleted.
-2. **Screen:** press <kbd>Q</kbd> and click the TV's 4 corners in any order (they're saved as
-   top-left, top-right, bottom-right, bottom-left).
-3. **Tiles:** press <kbd>B</kbd> and drag a box around each title tile. New boxes run OCR and
-   take the top suggestion automatically if the product's own lookup is confident.
+2. **Screen:** a photo without one is pre-filled (dashed) from the nearest photo that has one,
+   then snapped to the real outline nearby by the screen detector; the very first photo is
+   detected from scratch. <kbd>Enter</kbd> (or **Accept**, or dragging a corner) keeps it; it's
+   never saved until you do. Or press <kbd>Q</kbd> and click the 4 corners, or <kbd>D</kbd> to
+   detect them.
+3. **Tiles:** once the screen is set, **Find tiles** (<kbd>F</kbd>, also automatic) proposes a
+   box for every tile rectangle inside it; OCR then reads each one. Add missed tiles with
+   <kbd>B</kbd> (drag a box). New boxes take the top OCR suggestion automatically when the
+   product's own lookup is confident.
 4. **Fix or confirm:** pick an OCR suggestion, search IMDb titles by name, or leave a tile
    unidentified. Each title shows its year, type, IMDb rating, votes and a link to imdb.com.
    **Suggest from OCR** pre-draws a box for every confident title in the whole photo, which you
@@ -48,5 +53,15 @@ just check-annotator   # ruff, pyright, pytest (runs real OCR on rendered images
 `images.py` (inbox import, cropping), `suggest.py` (OCR, search, title details), `static/`
 (one canvas page, plain ES modules, no build step).
 
-**Next:** pre-draw tile boxes with a deterministic detector (OpenCV rectangle finding), and
-reverse image search per tile once the poster-embedding index exists.
+**Detectors** (`detect.py`, OpenCV, no learned model):
+- *Screen:* convex 4-sided outlines from two edge passes (one sensitive enough for a dark UI on a
+  black bezel). Near a prior, the candidates overlapping it are kept and the innermost wins (the
+  screen inside the bezel); a prior with nothing nearby returns no guess.
+- *Tiles:* the screen is warped flat, rectangles come from edges and a brightness threshold,
+  filtered by size, aspect and rectangularity; duplicates, rows (holding several tile-sized
+  rectangles) and details inside a tile are dropped; results return in reading order.
+- On synthetic scenes (`tests/scene.py`): screen IoU ≈ 0.99 with or without a prior shifted by
+  up to 5%; 11/11 tiles, no false ones, ~35 ms. Real photos will need tuning: label a few and
+  compare what it proposes with what you keep.
+
+**Next:** reverse image search per tile once the poster-embedding index exists.
