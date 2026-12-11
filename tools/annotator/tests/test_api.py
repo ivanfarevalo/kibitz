@@ -1,0 +1,106 @@
+from fastapi.testclient import TestClient
+
+GOOD_LABEL = {
+    "service": "netflix",
+    "notes": "test",
+    "screen": {"corners": [[0.05, 0.05], [0.95, 0.05], [0.95, 0.95], [0.05, 0.95]]},
+    "titles": [
+        {
+            "imdb_id": "tt0903747",
+            "title": "Breaking Bad",
+            "box": {"x": 0.04, "y": 0.12, "w": 0.45, "h": 0.2},
+        }
+    ],
+    "unidentified": [{"box": {"x": 0.55, "y": 0.55, "w": 0.3, "h": 0.2}}],
+}
+
+
+def test_status_reports_index_and_services(client: TestClient) -> None:
+    body = client.get("/api/status").json()
+    assert body["index_titles"] == 4
+    assert "netflix" in body["services"]
+
+
+def test_ui_is_served(client: TestClient) -> None:
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "Kibitz annotator" in page.text
+    assert client.get("/app.js").status_code == 200
+
+
+def test_list_images_and_save_a_label(client: TestClient) -> None:
+    images = client.get("/api/images").json()
+    assert [i["name"] for i in images] == ["2026-12-12-001.jpg", "2026-12-12-002.jpg"]
+    assert not images[0]["labelled"]
+
+    saved = client.put("/api/images/2026-12-12-001.jpg/label", json=GOOD_LABEL)
+    assert saved.status_code == 200
+    assert saved.json()["updated_at"]
+    assert (
+        client.get("/api/images/2026-12-12-001.jpg/label").json()["titles"][0]["imdb_id"]
+        == "tt0903747"
+    )
+
+    first = client.get("/api/images").json()[0]
+    assert first == {
+        "name": "2026-12-12-001.jpg",
+        "labelled": True,
+        "titles": 1,
+        "unidentified": 1,
+        "screen": True,
+    }
+
+
+def test_bad_labels_are_rejected(client: TestClient) -> None:
+    bad = {
+        **GOOD_LABEL,
+        "titles": [
+            {"imdb_id": "tt0903747", "title": "x", "box": {"x": 0.9, "y": 0, "w": 0.5, "h": 0.1}}
+        ],
+    }
+    assert client.put("/api/images/2026-12-12-001.jpg/label", json=bad).status_code == 422
+
+
+def test_only_listed_photos_are_served(client: TestClient) -> None:
+    assert client.get("/api/images/2026-12-12-001.jpg/file").status_code == 200
+    assert client.get("/api/images/nope.jpg/file").status_code == 404
+    assert client.get("/api/images/..%2F..%2Fetc%2Fpasswd/file").status_code == 404
+
+
+def test_search_ranks_titles_with_imdb_details(client: TestClient) -> None:
+    results = client.get("/api/search", params={"q": "stranger thngs"}).json()
+    assert results[0]["imdb_id"] == "tt4574334"
+    assert results[0]["confident"] is True
+    assert results[0]["imdb_url"] == "https://www.imdb.com/title/tt4574334/"
+    assert {r["imdb_id"] for r in results} >= {"tt4574334", "tt0482606"}  # alternatives too
+
+
+def test_title_details(client: TestClient) -> None:
+    title = client.get("/api/titles/tt5071412").json()
+    assert title["title"] == "Ozark"
+    assert title["genres"] == ["Crime", "Drama"]
+    assert client.get("/api/titles/tt0000000").status_code == 404
+
+
+def test_ocr_on_a_box_suggests_the_title(client: TestClient) -> None:
+    box = {"x": 0.04, "y": 0.12, "w": 0.5, "h": 0.2}  # around "BREAKING BAD"
+    body = client.post("/api/images/2026-12-12-001.jpg/ocr", json={"box": box}).json()
+    assert any("BREAKING" in line.upper() for line in body["lines"])
+    top = body["suggestions"][0]
+    assert top["imdb_id"] == "tt0903747"
+    assert top["confident"] is True
+
+
+def test_ocr_photo_finds_titles_with_boxes(client: TestClient) -> None:
+    body = client.post("/api/images/2026-12-12-001.jpg/ocr-photo").json()
+    found = {s["imdb_id"]: s for s in body["suggestions"]}
+    assert set(found) == {"tt0903747", "tt5071412"}
+    assert found["tt5071412"]["box"]["x"] > 0.5  # Ozark is on the right
+
+
+def test_ocr_photo_ignores_ui_text(client: TestClient) -> None:
+    assert client.post("/api/images/2026-12-12-002.jpg/ocr-photo").json()["suggestions"] == []
+
+
+def test_import_endpoint(client: TestClient) -> None:
+    assert client.post("/api/import").json() == {"imported": [], "skipped": []}

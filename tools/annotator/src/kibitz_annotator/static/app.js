@@ -1,0 +1,586 @@
+// @ts-check
+// Kibitz annotator UI: one canvas over the photo, one card per tile in the sidebar.
+// All coordinates are stored as fractions (0-1) of the photo, origin top-left.
+
+/** @typedef {{x: number, y: number, w: number, h: number}} Box */
+/** @typedef {{imdb_id: string, title: string, year: number|null, type: string, rating: number, votes: number, similarity: number, confident: boolean, source_text: string, imdb_url: string, box?: Box|null}} Suggestion */
+/** @typedef {{id: number, box: Box|null, imdb_id: string|null, title: string|null, meta: any, ocr: {lines: string[], suggestions: Suggestion[]}|null, ocrLoading: boolean, results: Suggestion[]}} Item */
+
+const $ = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (document.querySelector(sel));
+const canvas = /** @type {HTMLCanvasElement} */ ($("#canvas"));
+const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
+const HANDLE = 7; // px
+const MIN_BOX = 0.008; // fraction
+
+const state = {
+  /** @type {{name: string, labelled: boolean, titles: number, unidentified: number, screen: boolean}[]} */
+  images: [],
+  index: -1,
+  /** @type {HTMLImageElement|null} */ img: null,
+  /** @type {Item[]} */ items: [],
+  /** @type {[number, number][]|null} */ screen: null,
+  /** @type {number|null} */ selected: null,
+  mode: "select",
+  dirty: false,
+  /** @type {any} */ drag: null,
+  view: { scale: 1, w: 0, h: 0 },
+  nextId: 1,
+  /** @type {string[]} */ services: [],
+};
+
+// ------------------------------------------------------------------ API
+
+/** @param {string} path @param {RequestInit} [opts] */
+async function api(path, opts = {}) {
+  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail ? JSON.stringify(body.detail) : `${res.status} ${res.statusText}`);
+  }
+  return res.json();
+}
+
+/** @param {string} text @param {"ok"|"dirty"|"error"} [kind] */
+function status(text, kind = "ok") {
+  const el = $("#status");
+  el.textContent = text;
+  el.className = `status ${kind === "ok" ? "" : kind}`;
+}
+
+const current = () => state.images[state.index]?.name;
+const enc = encodeURIComponent;
+
+// ------------------------------------------------------------------ geometry
+
+/** @param {number} v */
+const clamp = (v) => Math.min(1, Math.max(0, v));
+
+/** @param {Box} b */
+function normBox(b) {
+  const x1 = clamp(Math.min(b.x, b.x + b.w));
+  const y1 = clamp(Math.min(b.y, b.y + b.h));
+  const x2 = clamp(Math.max(b.x, b.x + b.w));
+  const y2 = clamp(Math.max(b.y, b.y + b.h));
+  return { x: round(x1), y: round(y1), w: round(x2 - x1), h: round(y2 - y1) };
+}
+/** @param {number} v */
+const round = (v) => Math.round(v * 10000) / 10000;
+
+/** @param {MouseEvent} e */
+function toFrac(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height) };
+}
+
+/** Order 4 points as top-left, top-right, bottom-right, bottom-left. @param {[number, number][]} pts */
+function orderCorners(pts) {
+  const byY = [...pts].sort((a, b) => a[1] - b[1]);
+  const [tl, tr] = byY.slice(0, 2).sort((a, b) => a[0] - b[0]);
+  const [bl, br] = byY.slice(2).sort((a, b) => a[0] - b[0]);
+  return [tl, tr, br, bl];
+}
+
+/** @param {{x: number, y: number}} p @param {Box} b */
+const inside = (p, b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+
+/** Distance in screen pixels between two fractional points. */
+function pxDist(/** @type {number} */ ax, /** @type {number} */ ay, /** @type {number} */ bx, /** @type {number} */ by) {
+  return Math.hypot((ax - bx) * state.view.w, (ay - by) * state.view.h);
+}
+
+/** @param {Box} b @returns {[number, number][]} */
+const corners = (b) => [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
+
+// ------------------------------------------------------------------ drawing
+
+function layout() {
+  if (!state.img) return;
+  const stage = $("#stage");
+  const sw = stage.clientWidth - 20;
+  const sh = stage.clientHeight - 20;
+  const scale = Math.min(sw / state.img.naturalWidth, sh / state.img.naturalHeight);
+  const w = Math.floor(state.img.naturalWidth * scale);
+  const h = Math.floor(state.img.naturalHeight * scale);
+  const dpr = window.devicePixelRatio || 1;
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
+  canvas.width = Math.floor(w * dpr);
+  canvas.height = Math.floor(h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  state.view = { scale, w, h };
+  draw();
+}
+
+function draw() {
+  const { w, h } = state.view;
+  ctx.clearRect(0, 0, w, h);
+  if (!state.img) return;
+  ctx.drawImage(state.img, 0, 0, w, h);
+
+  if (state.screen?.length) {
+    ctx.strokeStyle = "#6b9fe0";
+    ctx.fillStyle = "rgba(107, 159, 224, 0.10)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    state.screen.forEach(([x, y], i) => (i ? ctx.lineTo(x * w, y * h) : ctx.moveTo(x * w, y * h)));
+    if (state.screen.length === 4) ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    for (const [x, y] of state.screen) dot(x * w, y * h, "#6b9fe0");
+  }
+
+  state.items.forEach((item, i) => {
+    if (!item.box) return;
+    const b = item.box;
+    const selected = item.id === state.selected;
+    ctx.lineWidth = selected ? 3 : 2;
+    ctx.strokeStyle = item.imdb_id ? "#4cc27a" : "#e3a64a";
+    ctx.setLineDash(item.imdb_id ? [] : [6, 4]);
+    ctx.strokeRect(b.x * w, b.y * h, b.w * w, b.h * h);
+    ctx.setLineDash([]);
+    const text = `${i + 1}${item.title ? ` ${item.title}` : ""}`;
+    ctx.font = "600 12px system-ui, sans-serif";
+    const tw = ctx.measureText(text).width + 8;
+    ctx.fillStyle = item.imdb_id ? "#4cc27a" : "#e3a64a";
+    ctx.fillRect(b.x * w, Math.max(0, b.y * h - 18), tw, 18);
+    ctx.fillStyle = "#0b1d1e";
+    ctx.fillText(text, b.x * w + 4, Math.max(13, b.y * h - 5));
+    if (selected) for (const [x, y] of corners(b)) dot(x * w, y * h, "#4fb8bd");
+  });
+
+  const d = state.drag;
+  if (d?.kind === "new") {
+    const b = normBox({ x: d.start.x, y: d.start.y, w: d.cur.x - d.start.x, h: d.cur.y - d.start.y });
+    ctx.strokeStyle = "#4fb8bd";
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(b.x * w, b.y * h, b.w * w, b.h * h);
+    ctx.setLineDash([]);
+  }
+}
+
+/** @param {number} x @param {number} y @param {string} color */
+function dot(x, y, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x - HANDLE / 2, y - HANDLE / 2, HANDLE, HANDLE);
+}
+
+// ------------------------------------------------------------------ editing
+
+function markDirty() {
+  state.dirty = true;
+  status("Unsaved changes", "dirty");
+}
+
+/** @param {string} mode */
+function setMode(mode) {
+  state.mode = mode;
+  document.querySelectorAll("[data-mode]").forEach((b) =>
+    b.setAttribute("aria-pressed", String(/** @type {HTMLElement} */ (b).dataset.mode === mode)),
+  );
+  canvas.classList.toggle("draw", mode !== "select");
+  if (mode === "screen") status("Click the 4 corners of the TV screen");
+}
+
+/** @param {Box|null} box @param {Partial<Item>} [extra] */
+function addItem(box, extra = {}) {
+  /** @type {Item} */
+  const item = { id: state.nextId++, box, imdb_id: null, title: null, meta: null, ocr: null, ocrLoading: false, results: [], ...extra };
+  state.items.push(item);
+  return item;
+}
+
+/** @param {number|null} id */
+function select(id) {
+  state.selected = id;
+  draw();
+  renderItems();
+}
+
+/** @param {Item} item @param {Suggestion} s */
+function assign(item, s) {
+  item.imdb_id = s.imdb_id;
+  item.title = s.title;
+  item.meta = { year: s.year, type: s.type, rating: s.rating, votes: s.votes, imdb_url: s.imdb_url };
+  item.results = [];
+  markDirty();
+  draw();
+  renderItems();
+}
+
+/** @param {Item} item */
+function unassign(item) {
+  item.imdb_id = null;
+  item.title = null;
+  item.meta = null;
+  markDirty();
+  draw();
+  renderItems();
+}
+
+/** @param {Item} item */
+async function runOcr(item) {
+  if (!item.box) return;
+  item.ocrLoading = true;
+  renderItems();
+  try {
+    item.ocr = await api(`/api/images/${enc(current())}/ocr`, { method: "POST", body: JSON.stringify({ box: item.box }) });
+    const top = item.ocr?.suggestions[0];
+    if (!item.imdb_id && top?.confident) assign(item, top);
+  } catch (err) {
+    status(`OCR failed: ${err}`, "error");
+  } finally {
+    item.ocrLoading = false;
+    renderItems();
+  }
+}
+
+// ------------------------------------------------------------------ mouse
+
+canvas.addEventListener("mousedown", (e) => {
+  if (!state.img) return;
+  const p = toFrac(e);
+  if (state.mode === "tile") {
+    state.drag = { kind: "new", start: p, cur: p };
+    return;
+  }
+  if (state.mode === "screen") {
+    if (!state.screen || state.screen.length === 4) state.screen = [];
+    state.screen.push([round(p.x), round(p.y)]);
+    if (state.screen.length === 4) {
+      state.screen = orderCorners(state.screen);
+      setMode("select");
+      status("Screen corners set");
+    }
+    markDirty();
+    renderMeta();
+    draw();
+    return;
+  }
+  // select mode: screen corner, selected box corner, box body, or nothing
+  const sc = state.screen?.length === 4 ? state.screen.findIndex(([x, y]) => pxDist(x, y, p.x, p.y) < 10) : -1;
+  if (sc >= 0) {
+    state.drag = { kind: "screen-corner", i: sc };
+    return;
+  }
+  const sel = state.items.find((it) => it.id === state.selected);
+  if (sel?.box) {
+    const ci = corners(sel.box).findIndex(([x, y]) => pxDist(x, y, p.x, p.y) < 10);
+    if (ci >= 0) {
+      const opposite = corners(sel.box)[(ci + 2) % 4];
+      state.drag = { kind: "resize", id: sel.id, anchor: opposite };
+      return;
+    }
+  }
+  const hit = [...state.items].reverse().find((it) => it.box && inside(p, it.box));
+  if (hit?.box) {
+    select(hit.id);
+    state.drag = { kind: "move", id: hit.id, start: p, orig: { ...hit.box } };
+    return;
+  }
+  select(null);
+});
+
+window.addEventListener("mousemove", (e) => {
+  const d = state.drag;
+  if (!d) return;
+  const p = toFrac(e);
+  if (d.kind === "new") d.cur = p;
+  else if (d.kind === "screen-corner" && state.screen) state.screen[d.i] = [round(p.x), round(p.y)];
+  else {
+    const item = state.items.find((it) => it.id === d.id);
+    if (!item?.box) return;
+    if (d.kind === "move") {
+      const dx = p.x - d.start.x;
+      const dy = p.y - d.start.y;
+      item.box = {
+        ...d.orig,
+        x: round(clamp(Math.min(d.orig.x + dx, 1 - d.orig.w))),
+        y: round(clamp(Math.min(d.orig.y + dy, 1 - d.orig.h))),
+      };
+    } else if (d.kind === "resize") {
+      item.box = normBox({ x: d.anchor[0], y: d.anchor[1], w: p.x - d.anchor[0], h: p.y - d.anchor[1] });
+    }
+    d.moved = true;
+  }
+  draw();
+});
+
+window.addEventListener("mouseup", () => {
+  const d = state.drag;
+  state.drag = null;
+  if (!d) return;
+  if (d.kind === "new") {
+    const box = normBox({ x: d.start.x, y: d.start.y, w: d.cur.x - d.start.x, h: d.cur.y - d.start.y });
+    if (box.w > MIN_BOX && box.h > MIN_BOX) {
+      const item = addItem(box);
+      markDirty();
+      select(item.id);
+      if (/** @type {HTMLInputElement} */ ($("#auto-ocr")).checked) runOcr(item);
+    } else draw();
+  } else if (d.kind === "screen-corner") {
+    state.screen = state.screen && orderCorners(state.screen);
+    markDirty();
+    draw();
+  } else if (d.moved) {
+    markDirty();
+    renderItems();
+  }
+});
+
+// ------------------------------------------------------------------ sidebar
+
+/** @param {string} tag @param {Record<string, any>} [props] @param {(Node|string)[]} [children] */
+function el(tag, props = {}, children = []) {
+  const node = Object.assign(document.createElement(tag), props);
+  for (const c of children) node.append(c);
+  return node;
+}
+
+function renderMeta() {
+  const svc = /** @type {HTMLSelectElement} */ ($("#service"));
+  $("#screen-info").textContent = state.screen?.length === 4 ? "Screen: 4 corners set" : "Screen: not set (Q, then click 4 corners)";
+  svc.disabled = !state.img;
+}
+
+/** One search result row; shows the alias when that's what matched. @param {Item} item @param {Suggestion} s */
+function resultRow(item, s) {
+  const alias = s.matched_name && s.matched_name !== s.title.toLowerCase() ? ` · as "${s.matched_name}"` : "";
+  const li = el("li", { textContent: `${s.title} (${s.year ?? "?"}) · ${s.type} · IMDb ${s.rating}${alias}` });
+  li.addEventListener("click", () => assign(item, s));
+  return li;
+}
+
+/** @param {Item} item @param {number} i */
+function renderItem(item, i) {
+  const fmtVotes = (/** @type {number} */ v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v));
+  const info = item.meta
+    ? `${item.meta.year ?? "?"} · ${item.meta.type} · IMDb ${item.meta.rating} (${fmtVotes(item.meta.votes)})`
+    : item.box ? "Unidentified tile" : "No box (draw one with B)";
+  const head = el("div", { className: "head" }, [
+    el("span", { className: "num", textContent: `#${i + 1}` }),
+    el("span", { className: "name", textContent: item.title ?? "Unidentified" }),
+  ]);
+  if (item.meta?.imdb_url) head.append(el("a", { href: item.meta.imdb_url, target: "_blank", rel: "noopener", textContent: "IMDb ↗" }));
+
+  const ocrBtn = el("button", { textContent: item.ocrLoading ? "Reading…" : "Run OCR", disabled: item.ocrLoading || !item.box });
+  ocrBtn.addEventListener("click", (e) => { e.stopPropagation(); runOcr(item); });
+  const del = el("button", { textContent: "Delete", title: "Delete box (Delete key)" });
+  del.addEventListener("click", (e) => { e.stopPropagation(); removeItem(item.id); });
+  const clear = el("button", { textContent: "Clear title", hidden: !item.imdb_id });
+  clear.addEventListener("click", (e) => { e.stopPropagation(); unassign(item); });
+
+  const search = /** @type {HTMLInputElement} */ (el("input", { placeholder: "Search IMDb titles…" }));
+  const results = el("ul", { className: "results", hidden: !item.results.length });
+  item.results.forEach((s) => {
+    results.append(resultRow(item, s));
+  });
+  let timer = 0;
+  search.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(async () => {
+      const q = search.value.trim();
+      item.results = q ? await api(`/api/search?q=${enc(q)}`) : [];
+      results.replaceChildren(...item.results.map((s) => resultRow(item, s)));
+      results.hidden = !item.results.length;
+    }, 200);
+  });
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && item.results[0]) assign(item, item.results[0]);
+    e.stopPropagation();
+  });
+
+  const card = el("li", { className: `item${item.imdb_id ? " identified" : ""}${item.id === state.selected ? " selected" : ""}` }, [
+    head,
+    el("div", { className: "info", textContent: info }),
+    el("div", { className: "row" }, [ocrBtn, clear, el("span", { className: "grow" }), del]),
+    el("div", { className: "row" }, [search]),
+    results,
+  ]);
+  if (item.ocr) {
+    if (item.ocr.lines.length) card.append(el("div", { className: "lines", textContent: `read: ${item.ocr.lines.join(" / ")}` }));
+    const chips = el("div", { className: "chips" });
+    for (const s of item.ocr.suggestions) {
+      const alias = s.matched_name && s.matched_name !== s.title.toLowerCase() ? ` as "${s.matched_name}"` : "";
+      const chip = el("button", {
+        className: `chip${s.confident ? " confident" : ""}`,
+        textContent: `${s.title} (${s.year ?? "?"})${alias} ${Math.round(s.similarity)}%`,
+        title: `${s.type} · IMDb ${s.rating} (${s.votes} votes) · read "${s.source_text}"`,
+      });
+      chip.addEventListener("click", (e) => { e.stopPropagation(); assign(item, s); });
+      chips.append(chip);
+    }
+    if (!item.ocr.suggestions.length) chips.append(el("span", { className: "muted", textContent: "No OCR match: search instead" }));
+    card.append(chips);
+  }
+  card.addEventListener("click", () => select(item.id));
+  return card;
+}
+
+function renderItems() {
+  const list = $("#items");
+  list.replaceChildren(...state.items.map(renderItem));
+  if (!state.items.length && state.img) list.append(el("li", { className: "muted", textContent: "No tiles yet: press B and drag around a title tile." }));
+}
+
+/** @param {number} id */
+function removeItem(id) {
+  state.items = state.items.filter((it) => it.id !== id);
+  if (state.selected === id) state.selected = null;
+  markDirty();
+  draw();
+  renderItems();
+}
+
+// ------------------------------------------------------------------ load / save
+
+function toLabel() {
+  return {
+    schema_version: 2,
+    service: /** @type {HTMLSelectElement} */ ($("#service")).value,
+    notes: /** @type {HTMLInputElement} */ ($("#notes")).value,
+    screen: state.screen?.length === 4 ? { corners: state.screen } : null,
+    titles: state.items.filter((it) => it.imdb_id).map((it) => ({ imdb_id: it.imdb_id, title: it.title, box: it.box })),
+    unidentified: state.items.filter((it) => !it.imdb_id && it.box).map((it) => ({ box: it.box, note: "" })),
+  };
+}
+
+async function save() {
+  const name = current();
+  if (!name) return;
+  try {
+    await api(`/api/images/${enc(name)}/label`, { method: "PUT", body: JSON.stringify(toLabel()) });
+    state.dirty = false;
+    const entry = state.images[state.index];
+    entry.labelled = true;
+    entry.titles = state.items.filter((it) => it.imdb_id).length;
+    entry.unidentified = state.items.filter((it) => !it.imdb_id && it.box).length;
+    entry.screen = state.screen?.length === 4;
+    renderImageList();
+    status(`Saved ${name}`);
+  } catch (err) {
+    status(`Save failed: ${err}`, "error");
+  }
+}
+
+/** @param {number} i */
+async function openImage(i) {
+  if (i < 0 || i >= state.images.length) return;
+  if (state.dirty) await save();
+  state.index = i;
+  const name = current();
+  const label = await api(`/api/images/${enc(name)}/label`);
+  state.items = [];
+  state.selected = null;
+  state.screen = label.screen?.corners ?? null;
+  for (const t of label.titles) addItem(t.box ?? null, { imdb_id: t.imdb_id, title: t.title });
+  for (const u of label.unidentified) addItem(u.box);
+  /** @type {HTMLSelectElement} */ ($("#service")).value = state.services.includes(label.service) ? label.service : "other";
+  /** @type {HTMLInputElement} */ ($("#notes")).value = label.notes ?? "";
+  state.dirty = false;
+
+  const img = new Image();
+  img.src = `/api/images/${enc(name)}/file`;
+  await img.decode();
+  state.img = img;
+  $("#empty").hidden = true;
+  renderImageList();
+  renderMeta();
+  layout();
+  renderItems();
+  status(`${name}${label.updated_at ? ` · saved ${label.updated_at.slice(0, 16).replace("T", " ")}` : " · new"}`);
+  // Fill in IMDb details for already-labelled titles.
+  for (const item of state.items.filter((it) => it.imdb_id && !it.meta)) {
+    api(`/api/titles/${enc(/** @type {string} */ (item.imdb_id))}`).then((t) => {
+      item.meta = { year: t.year, type: t.type, rating: t.rating, votes: t.votes, imdb_url: t.imdb_url };
+      renderItems();
+    }).catch(() => {});
+  }
+}
+
+function renderImageList() {
+  const sel = /** @type {HTMLSelectElement} */ ($("#image-select"));
+  sel.replaceChildren(...state.images.map((im, i) => {
+    const mark = im.labelled ? `✓ ${im.titles}${im.unidentified ? `+${im.unidentified}?` : ""}` : "·";
+    return el("option", { value: String(i), textContent: `${mark}  ${im.name}`, selected: i === state.index });
+  }));
+  $("#position").textContent = state.images.length ? `${state.index + 1} / ${state.images.length}` : "";
+}
+
+async function loadImages(preferName = "") {
+  state.images = await api("/api/images");
+  if (!state.images.length) {
+    $("#empty").hidden = false;
+    renderImageList();
+    renderMeta();
+    return;
+  }
+  const preferred = state.images.findIndex((im) => im.name === preferName);
+  const firstUnlabelled = state.images.findIndex((im) => !im.labelled);
+  await openImage(preferred >= 0 ? preferred : Math.max(0, firstUnlabelled));
+}
+
+// ------------------------------------------------------------------ wiring
+
+async function init() {
+  const info = await api("/api/status");
+  state.services = info.services;
+  /** @type {HTMLSelectElement} */ ($("#service")).replaceChildren(...info.services.map((s) => el("option", { value: s, textContent: s })));
+  if (!info.index_titles) status("No title index: run `just build-index` for search and OCR", "error");
+
+  $("#service").addEventListener("change", markDirty);
+  $("#notes").addEventListener("input", markDirty);
+  $("#notes").addEventListener("keydown", (e) => e.stopPropagation());
+  $("#save").addEventListener("click", save);
+  $("#prev").addEventListener("click", () => openImage(state.index - 1));
+  $("#next").addEventListener("click", () => openImage(state.index + 1));
+  $("#image-select").addEventListener("change", (e) => openImage(Number(/** @type {HTMLSelectElement} */ (e.target).value)));
+  document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => setMode(/** @type {string} */ (/** @type {HTMLElement} */ (b).dataset.mode))));
+  $("#import").addEventListener("click", async () => {
+    const r = await api("/api/import", { method: "POST" });
+    status(`Imported ${r.imported.length} photo(s)${r.skipped.length ? `, skipped ${r.skipped.length}` : ""}`);
+    await loadImages(r.imported[0] ?? current() ?? "");
+  });
+  $("#suggest").addEventListener("click", async () => {
+    if (!current()) return;
+    status("Reading the whole photo…");
+    const { suggestions } = await api(`/api/images/${enc(current())}/ocr-photo`, { method: "POST" });
+    const have = new Set(state.items.map((it) => it.imdb_id));
+    let added = 0;
+    for (const s of /** @type {Suggestion[]} */ (suggestions)) {
+      if (have.has(s.imdb_id) || !s.box) continue;
+      const item = addItem(s.box);
+      assign(item, s);
+      added++;
+    }
+    status(`Added ${added} title(s) from OCR: adjust each box to its tile`);
+    draw();
+    renderItems();
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      save();
+      return;
+    }
+    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+    if (typing) return;
+    const key = e.key.toLowerCase();
+    if (key === "v" || key === "escape") setMode("select");
+    else if (key === "b") setMode("tile");
+    else if (key === "q") setMode("screen");
+    else if ((key === "delete" || key === "backspace") && state.selected != null) removeItem(state.selected);
+    else if (key === "arrowleft") openImage(state.index - 1);
+    else if (key === "arrowright") openImage(state.index + 1);
+  });
+  window.addEventListener("resize", layout);
+  window.addEventListener("beforeunload", (e) => {
+    if (state.dirty) e.preventDefault();
+  });
+
+  setMode("select");
+  // Deep link: /?image=2026-12-12-001.jpg opens that photo.
+  await loadImages(new URLSearchParams(location.search).get("image") ?? "");
+}
+
+init().catch((err) => status(`Failed to start: ${err}`, "error"));

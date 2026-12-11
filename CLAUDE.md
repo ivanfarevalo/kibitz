@@ -11,6 +11,8 @@ serving: see `docs/vision.md`. Current stage and checklists: `docs/roadmap.md`.
   `main.py` (`create_app`) is the only place that picks concrete adapters.
 - `domain/` is pure: never import FastAPI, httpx, sqlite3, onnxruntime or other I/O there.
 - `lab/`: recognition experiments (Stage 1); raw media in `lab/data/`, gitignored.
+- `tools/annotator/`: dev-only labelling tool (own uv project; imports `kibitz` by path). Never
+  part of the product image. `just annotate`, `just check-annotator`.
 - `docs/`: vision, roadmap, architecture, engineering conventions, platform/budget, ADRs
   (`decisions/`), experiment write-ups (`experiments/`). `docs/archive/` is superseded.
 
