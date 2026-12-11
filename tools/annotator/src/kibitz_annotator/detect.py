@@ -2,10 +2,15 @@
 
 Deterministic OpenCV, no learned model: a bootstrap that the annotator's corrections improve on.
 
-- Screen: closed 4-sided outlines from two edge passes (one sensitive enough for a dark UI against
-  a black bezel). With a prior (the screen corners of a previous photo taken from the same spot)
-  the candidate overlapping it most wins; without one, the innermost large outline (the screen
-  inside the bezel).
+- Screen, carried over (`track_screen`): photos taken from the same spot see the same room, so
+  features (SIFT) around the previous photo's screen are matched in the new photo, a homography
+  is fitted to them (RANSAC drops bad matches), and the previous corners are moved through it.
+  The screen's own content changes between photos, so only the room around it is matched. On
+  real photos this is pixel-accurate where outline finding is not (a dark bezel against a dark
+  TV stand has no edge to find).
+- Screen, from scratch (`detect_screen`): closed 4-sided, TV-shaped outlines from two edge passes
+  (one sensitive enough for a dark UI against a black bezel); the innermost large one wins (the
+  screen inside the bezel). With rough corners as a prior, only outlines overlapping it count.
 - Tiles: the screen is first warped flat (a perspective transform), because tiles are axis-aligned
   rectangles there but trapezoids in the photo. Rectangles come from two passes (edges, and a
   brightness threshold for bright tiles on dark UIs), filtered by size, aspect and how rectangular
@@ -107,11 +112,21 @@ def _innermost_screen(quads: list[Points]) -> Points:
     return min(nested, key=lambda q: cv2.contourArea(q))
 
 
+def _aspect(quad: Points) -> float:
+    tl, tr, br, bl = quad
+    across = np.linalg.norm(tr - tl) + np.linalg.norm(br - bl)
+    down = np.linalg.norm(bl - tl) + np.linalg.norm(br - tr)
+    return float(across / max(down, 1e-6))
+
+
 def detect_screen(image: bytes, prior: Quad | None = None) -> ScreenGuess | None:
     img = decode(image)
     h, w = img.shape[:2]
     scale = np.array([w, h], dtype=np.float32)
-    quads = _quads(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), min_area=0.10 * w * h)
+    # A TV across the room fills under a tenth of a phone photo; it is wide (16:9 seen at an
+    # angle), which rules out walls, doors and tables.
+    found = _quads(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), min_area=0.03 * w * h)
+    quads = [q for q in found if 1.2 <= _aspect(q) <= 2.6]
     if not quads:
         return None
     if prior is not None:
@@ -127,6 +142,47 @@ def detect_screen(image: bytes, prior: Quad | None = None) -> ScreenGuess | None
         score = cv2.contourArea(best) / (w * h)
     corners = [(round(float(x / w), 4), round(float(y / h), 4)) for x, y in best]
     return ScreenGuess(corners=corners, score=round(float(score), 3))
+
+
+MIN_INLIERS = 25  # matches agreeing on one camera movement before a tracked screen is trusted
+
+
+def track_screen(previous: bytes, previous_corners: Quad, image: bytes) -> ScreenGuess | None:
+    """The previous photo's screen corners, moved to where they are in `image`. None when the two
+    photos don't share enough of the room (a different spot, or a blurred photo). The score is
+    the fraction of matches that agree on the movement."""
+    before, after = decode(previous), decode(image)
+    g1 = cv2.cvtColor(before, cv2.COLOR_BGR2GRAY)
+    g2 = cv2.cvtColor(after, cv2.COLOR_BGR2GRAY)
+    (h1, w1), (h2, w2) = g1.shape[:2], g2.shape[:2]
+    quad = order_corners(np.array(previous_corners, dtype=np.float32) * [w1, h1])
+    # Match the room around the screen, not the screen: its content changes between photos.
+    mask = np.zeros(g1.shape[:2], np.uint8)
+    centre = quad.mean(axis=0)
+    cv2.fillConvexPoly(mask, ((quad - centre) * 2.2 + centre).astype(np.int32), 255)
+    cv2.fillConvexPoly(mask, quad.astype(np.int32), 0)
+    sift = cv2.SIFT.create(nfeatures=3000)
+    k1, d1 = sift.detectAndCompute(g1, mask)
+    k2, d2 = sift.detectAndCompute(g2, None)
+    if d1 is None or d2 is None or len(k1) < MIN_INLIERS or len(k2) < MIN_INLIERS:
+        return None
+    pairs = cv2.BFMatcher().knnMatch(d1, d2, k=2)
+    good = [p[0] for p in pairs if len(p) == 2 and p[0].distance < 0.75 * p[1].distance]
+    if len(good) < MIN_INLIERS:
+        return None
+    src = np.array([k1[m.queryIdx].pt for m in good], dtype=np.float32)
+    dst = np.array([k2[m.trainIdx].pt for m in good], dtype=np.float32)
+    matrix, inliers = cv2.findHomography(src, dst, cv2.RANSAC, 3.0)
+    if matrix is None or int(inliers.sum()) < MIN_INLIERS:
+        return None
+    moved = cv2.perspectiveTransform(quad.reshape(-1, 1, 2), matrix).reshape(4, 2)
+    moved = order_corners(moved.astype(np.float32))
+    area = cv2.contourArea(moved) / (w2 * h2)
+    before_area = cv2.contourArea(quad) / (w1 * h1)
+    if not cv2.isContourConvex(moved.astype(np.int32)) or not 0.5 <= area / before_area <= 2.0:
+        return None  # a degenerate fit
+    corners = [(round(float(x / w2), 4), round(float(y / h2), 4)) for x, y in moved]
+    return ScreenGuess(corners=corners, score=round(int(inliers.sum()) / len(good), 3))
 
 
 def _flatten(img: MatLike, quad_px: Points) -> tuple[MatLike, Points]:

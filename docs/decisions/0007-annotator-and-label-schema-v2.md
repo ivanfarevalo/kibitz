@@ -23,7 +23,7 @@ stored sideways (EXIF rotation) and carrying GPS location.
 - **Label schema v2,** a superset of v1: optional `box` per title; `unidentified` tiles (box,
   no ID); `screen.corners` (4 points, TL/TR/BR/BL); `schema_version`; `updated_at`. All
   coordinates are 0–1 fractions of the upright photo. The harness is unchanged and still reads v1.
-- **An inbox:** raw photos are converted on import to upright, metadata-free JPEGs (≤ 2048 px),
+- **An inbox:** raw photos are converted on import to upright, metadata-free JPEGs (≤ 4096 px; raised from 2048 once real photos showed the TV filling under half the frame),
   named by date; originals are kept.
 
 ## Alternatives considered
@@ -43,5 +43,8 @@ stored sideways (EXIF rotation) and carrying GPS location.
   model training.
 - Added 2026-12-10: deterministic screen and tile detection (OpenCV). The screen is pre-filled
   from the nearest photo that has one and refined by detection (saved only once accepted); tiles
-  are found inside the flattened screen. Next: reverse image search per tile once the
+  are found inside the flattened screen. Added 2026-12-11: folders (`inbox/netflix/` becomes
+  `screens/netflix/`; photo names are paths), and carry-over by feature tracking (SIFT and a
+  RANSAC homography on the room around the screen), since outline finding failed on real
+  photos. Next: reverse image search per tile once the
   poster-embedding index exists.

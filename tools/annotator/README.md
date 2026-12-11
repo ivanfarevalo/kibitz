@@ -12,14 +12,17 @@ just build-index   # once: the title index powers search and OCR suggestions
 just annotate      # imports lab/data/inbox, opens http://127.0.0.1:8010
 ```
 
-1. **Add photos:** drop phone photos (HEIC or JPEG) into `lab/data/inbox/` and click
-   **Import inbox** (also runs on start). Each becomes an upright JPEG with no metadata (EXIF
-   rotation applied; GPS and everything else stripped), at most 2048 px on the long edge, named
-   by the date taken (`2026-12-12-001.jpg`), in `lab/data/screens/`. Originals move to
-   `lab/data/inbox/imported/`; nothing is deleted.
-2. **Screen:** a photo without one is pre-filled (dashed) from the nearest photo that has one,
-   then snapped to the real outline nearby by the screen detector; the very first photo is
-   detected from scratch. <kbd>Enter</kbd> (or **Accept**, or dragging a corner) keeps it; it's
+1. **Add photos:** drop phone photos (HEIC or JPEG) into `lab/data/inbox/`, in a folder per
+   service if you like (`inbox/netflix/`), and click **Import inbox** (also runs on start). Each
+   becomes an upright JPEG with no metadata (EXIF rotation applied; GPS and everything else
+   stripped), at most 4096 px on the long edge (a TV across the room is small in the frame),
+   named by the date taken, in the same folder under `lab/data/screens/`
+   (`screens/netflix/2026-12-10-001.jpg`). Originals move to `lab/data/inbox/imported/`; nothing
+   is deleted. The picker groups photos by folder, and a photo in a service's folder starts with
+   that service.
+2. **Screen:** a photo without one is pre-filled (dashed) from the nearest photo that has one
+   (same folder first), tracked to where the TV is in this photo; the very first photo is
+   detected from scratch (on real photos, expect to fix a corner or two there). <kbd>Enter</kbd> (or **Accept**, or dragging a corner) keeps it; it's
    never saved until you do. Or press <kbd>Q</kbd> and click the 4 corners, or <kbd>D</kbd> to
    detect them.
 3. **Tiles:** once the screen is set, **Find tiles** (<kbd>F</kbd>, also automatic) proposes a
@@ -54,14 +57,18 @@ just check-annotator   # ruff, pyright, pytest (runs real OCR on rendered images
 (one canvas page, plain ES modules, no build step).
 
 **Detectors** (`detect.py`, OpenCV, no learned model):
-- *Screen:* convex 4-sided outlines from two edge passes (one sensitive enough for a dark UI on a
-  black bezel). Near a prior, the candidates overlapping it are kept and the innermost wins (the
-  screen inside the bezel); a prior with nothing nearby returns no guess.
+- *Screen, carried over:* SIFT features in the room around the previous photo's screen (not the
+  screen: its content changes) are matched in the new photo; a RANSAC homography moves the
+  corners. Falls back to outline snapping, then to the copied corners. On 6 real photos: inlier
+  ratio 0.96-0.99, pixel-accurate, ~0.4 s.
+- *Screen, from scratch:* convex 4-sided, TV-shaped (aspect 1.2-2.6) outlines of at least 3% of
+  the photo from two edge passes; the innermost large one wins (screen inside bezel). Real
+  photos defeat it where the bezel meets a dark TV stand, hence tracking.
 - *Tiles:* the screen is warped flat, rectangles come from edges and a brightness threshold,
   filtered by size, aspect and rectangularity; duplicates, rows (holding several tile-sized
   rectangles) and details inside a tile are dropped; results return in reading order.
 - On synthetic scenes (`tests/scene.py`): screen IoU ≈ 0.99 with or without a prior shifted by
-  up to 5%; 11/11 tiles, no false ones, ~35 ms. Real photos will need tuning: label a few and
-  compare what it proposes with what you keep.
+  up to 5%; 11/11 tiles, no false ones, ~35 ms. On real photos tiles are found but artwork-heavy
+  ones are sometimes split into pieces: to tune against labelled photos.
 
 **Next:** reverse image search per tile once the poster-embedding index exists.

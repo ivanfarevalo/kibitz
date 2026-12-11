@@ -47,6 +47,7 @@ def test_list_images_and_save_a_label(client: TestClient) -> None:
     first = client.get("/api/images").json()[0]
     assert first == {
         "name": "2026-12-12-001.jpg",
+        "folder": "",
         "labelled": True,
         "titles": 1,
         "unidentified": 1,
@@ -127,7 +128,7 @@ def test_detect_screen_and_tiles_endpoints(client: TestClient, screens: Path) ->
 
 def test_detect_screen_without_an_outline(client: TestClient) -> None:
     body = client.post("/api/images/2026-12-12-002.jpg/detect-screen", json={"prior": None}).json()
-    assert body == {"corners": None, "score": 0.0}
+    assert body == {"corners": None, "score": 0.0, "method": None}
 
 
 def test_prior_screen_comes_from_the_nearest_photo_with_one(client: TestClient) -> None:
@@ -139,3 +140,64 @@ def test_prior_screen_comes_from_the_nearest_photo_with_one(client: TestClient) 
     # A photo never uses its own screen; 001 has no other photo with one.
     assert client.get("/api/images/2026-12-12-001.jpg/prior-screen").json() == none
     assert client.get("/api/images/nope.jpg/prior-screen").status_code == 404
+
+
+# ----------------------------------------------------------------- folders
+
+
+def test_photos_in_folders(client: TestClient, screens: Path) -> None:
+    (screens / "netflix").mkdir()
+    (screens / "netflix" / "2026-12-12-001.jpg").write_bytes(
+        (screens / "2026-12-12-001.jpg").read_bytes()
+    )
+    listing = {im["name"]: im["folder"] for im in client.get("/api/images").json()}
+    assert listing["netflix/2026-12-12-001.jpg"] == "netflix"
+    assert listing["2026-12-12-001.jpg"] == ""
+
+    name = "netflix/2026-12-12-001.jpg"
+    assert client.get(f"/api/images/{name}/file").status_code == 200
+    # Percent-encoded slashes (what the UI sends) reach the same photo.
+    assert client.get("/api/images/netflix%2F2026-12-12-001.jpg/file").status_code == 200
+    # An unlabelled photo in a service's folder starts with that service.
+    assert client.get(f"/api/images/{name}/label").json()["service"] == "netflix"
+    assert client.get("/api/images/2026-12-12-002.jpg/label").json()["service"] == "other"
+    # Once saved, the label's own service wins.
+    client.put(f"/api/images/{name}/label", json={**GOOD_LABEL, "service": "prime"})
+    assert client.get(f"/api/images/{name}/label").json()["service"] == "prime"
+    assert (screens / "netflix" / "2026-12-12-001.json").is_file()
+
+
+def test_folder_names_cannot_escape_screens(client: TestClient) -> None:
+    assert client.get("/api/images/../secret.jpg/file").status_code == 404
+    assert client.get("/api/images/..%2F..%2Fetc%2Fpasswd/file").status_code == 404
+
+
+def test_prior_screen_prefers_the_same_folder(client: TestClient, screens: Path) -> None:
+    photo = (screens / "2026-12-12-001.jpg").read_bytes()
+    for folder in ("netflix", "prime"):
+        (screens / folder).mkdir()
+        for n in ("001", "002"):
+            (screens / folder / f"2026-12-12-{n}.jpg").write_bytes(photo)
+    prime = {**GOOD_LABEL, "screen": {"corners": [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]}}
+    client.put("/api/images/2026-12-12-001.jpg/label", json=GOOD_LABEL)  # top level, nearer
+    client.put("/api/images/prime/2026-12-12-001.jpg/label", json=prime)
+    prior = client.get("/api/images/prime/2026-12-12-002.jpg/prior-screen").json()
+    assert prior["from"] == "prime/2026-12-12-001.jpg"
+    # No photo in netflix/ has a screen: fall back to the nearest one elsewhere.
+    other = client.get("/api/images/netflix/2026-12-12-002.jpg/prior-screen").json()
+    assert other["from"] is not None
+
+
+def test_detect_screen_tracks_from_the_prior_photo(client: TestClient, screens: Path) -> None:
+    from test_detect import ROOM_SCREEN, fractions, room_photo
+
+    (screens / "room").mkdir()
+    (screens / "room" / "a.jpg").write_bytes(room_photo(seed=1, screen_seed=10))
+    (screens / "room" / "b.jpg").write_bytes(room_photo(seed=1, screen_seed=11, moved=True))
+    body = {"prior": {"corners": fractions(ROOM_SCREEN)}, "prior_image": "room/a.jpg"}
+    guess = client.post("/api/images/room/b.jpg/detect-screen", json=body).json()
+    assert guess["method"] == "tracked"
+    assert len(guess["corners"]) == 4
+    # A prior image that isn't one of the photos is refused, like any unknown name.
+    body["prior_image"] = "../secret.jpg"
+    assert client.post("/api/images/room/b.jpg/detect-screen", json=body).status_code == 404

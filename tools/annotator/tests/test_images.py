@@ -6,7 +6,13 @@ import pytest
 from kibitz.domain.recognition import Box
 from PIL import Image
 
-from kibitz_annotator.images import MAX_EDGE, crop, import_inbox, list_images
+from kibitz_annotator.images import (
+    crop,
+    folder_of,
+    image_name,
+    import_inbox,
+    list_images,
+)
 
 ORIENTATION = 0x0112
 EXIF_IFD = 0x8769
@@ -33,16 +39,16 @@ def test_import_makes_upright_metadata_free_jpegs(tmp_path: Path) -> None:
     phone_jpeg(inbox / "IMG_0002.JPG", rotate=False)
     (inbox / "notes.txt").write_text("not a photo")
 
-    result = import_inbox(inbox, screens)
+    result = import_inbox(inbox, screens, max_edge=2048)  # a small cap keeps the test fast
 
     assert result.imported == ["2026-12-11-001.jpg", "2026-12-11-002.jpg"]
     with Image.open(screens / "2026-12-11-001.jpg") as out:
-        assert out.size == (1536, MAX_EDGE)  # rotated upright, long edge capped
+        assert out.size == (1536, 2048)  # rotated upright, long edge capped
         exif = out.getexif()
         assert ORIENTATION not in exif
         assert not exif.get_ifd(GPS_IFD)  # location stripped
     with Image.open(screens / "2026-12-11-002.jpg") as out:
-        assert out.size == (MAX_EDGE, 1536)
+        assert out.size == (2048, 1536)
     # Originals are kept, moved out of the way; non-images are left alone.
     assert sorted(p.name for p in (inbox / "imported").iterdir()) == [
         "IMG_0001.JPG",
@@ -87,3 +93,29 @@ def test_crop_pads_and_upscales_small_regions() -> None:
     with Image.open(io.BytesIO(region)) as img:
         assert img.height == 96  # 20 px tall + padding, upscaled to the OCR minimum
         assert img.width > 200
+
+
+def test_import_keeps_folders(tmp_path: Path) -> None:
+    inbox, screens = tmp_path / "inbox", tmp_path / "screens"
+    (inbox / "netflix").mkdir(parents=True)
+    (inbox / ".hidden").mkdir()
+    phone_jpeg(inbox / "netflix" / "IMG_0001.JPG")
+    phone_jpeg(inbox / "netflix" / "IMG_0002.JPG")
+    phone_jpeg(inbox / "IMG_0003.JPG")
+    phone_jpeg(inbox / ".hidden" / "IMG_0004.JPG")
+
+    result = import_inbox(inbox, screens)
+
+    assert result.imported == [
+        "2026-12-11-001.jpg",
+        "netflix/2026-12-11-001.jpg",
+        "netflix/2026-12-11-002.jpg",
+    ]
+    assert (inbox / "imported" / "netflix" / "IMG_0001.JPG").exists()
+    assert (inbox / "imported" / "IMG_0003.JPG").exists()
+    assert (inbox / ".hidden" / "IMG_0004.JPG").exists()  # hidden folders are left alone
+    assert [image_name(screens, p) for p in list_images(screens)] == result.imported
+    assert folder_of("netflix/2026-12-11-001.jpg") == "netflix"
+    assert folder_of("2026-12-11-001.jpg") == ""
+    # A second run finds nothing new: imported/ is never re-imported.
+    assert import_inbox(inbox, screens).imported == []

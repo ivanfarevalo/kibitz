@@ -1,9 +1,12 @@
 """LabeledDataset over a folder of frames with JSON sidecar labels (format: lab/README.md).
 
-lab/data/screens/2026-12-01-netflix-home-01.jpg
-lab/data/screens/2026-12-01-netflix-home-01.json
+lab/data/screens/netflix/2026-12-01-001.jpg
+lab/data/screens/netflix/2026-12-01-001.json
   {"service": "netflix", "device": "iphone", "notes": "...",
    "titles": [{"imdb_id": "tt0903747", "title": "Breaking Bad"}]}
+
+Subfolders are searched too; a sample's name is its path without the extension
+("netflix/2026-12-01-001").
 """
 
 import json
@@ -21,7 +24,7 @@ class DatasetError(Exception):
     """A frame or label is missing or malformed. The message names the file."""
 
 
-def parse_label(path: Path) -> LabeledSample:
+def parse_label(path: Path, name: str | None = None) -> LabeledSample:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
@@ -42,7 +45,7 @@ def parse_label(path: Path) -> LabeledSample:
         expected.add(imdb_id)
     notes = raw.get("notes", "")
     return LabeledSample(
-        name=path.stem,
+        name=name or path.stem,
         service=service.lower(),
         expected=frozenset(expected),
         notes=notes if isinstance(notes, str) else "",
@@ -50,7 +53,7 @@ def parse_label(path: Path) -> LabeledSample:
 
 
 class FolderDataset:
-    """Every image in `root` that has a same-named .json label, in name order."""
+    """Every image under `root` (subfolders too) with a same-named .json label, in name order."""
 
     def __init__(self, root: Path) -> None:
         if not root.is_dir():
@@ -58,7 +61,18 @@ class FolderDataset:
         self.root = root
 
     def images(self) -> list[Path]:
-        return sorted(p for p in self.root.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES)
+        found = (
+            p
+            for p in self.root.rglob("*")
+            if p.is_file()
+            and p.suffix.lower() in IMAGE_SUFFIXES
+            and not any(part.startswith(".") for part in p.relative_to(self.root).parts)
+        )
+        return sorted(found, key=lambda p: p.relative_to(self.root).as_posix())
+
+    def name(self, image: Path) -> str:
+        """The sample's name: its path under root without the extension."""
+        return image.relative_to(self.root).with_suffix("").as_posix()
 
     def unlabelled(self) -> list[Path]:
         """Images without a label: skipped by `samples()`, reported so they aren't forgotten."""
@@ -68,4 +82,4 @@ class FolderDataset:
         for image in self.images():
             label = image.with_suffix(".json")
             if label.is_file():
-                yield parse_label(label), image.read_bytes()
+                yield parse_label(label, self.name(image)), image.read_bytes()
