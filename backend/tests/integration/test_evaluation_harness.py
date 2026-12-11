@@ -172,3 +172,15 @@ def test_cli_rapidocr_needs_the_title_index(
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "no-index-here"))
     assert main(["--recognizer", "rapidocr", "--dataset", str(dataset_dir)]) == 1
     assert "just build-index" in capsys.readouterr().err
+
+
+def test_dataset_searches_subfolders(dataset_dir: Path) -> None:
+    (dataset_dir / "netflix").mkdir()
+    (dataset_dir / ".cache").mkdir()
+    add_frame(dataset_dir / "netflix", "2026-12-10-001", {"service": "netflix", "titles": []})
+    add_frame(dataset_dir / "netflix", "2026-12-10-002", None)
+    add_frame(dataset_dir / ".cache", "hidden", {"service": "netflix", "titles": []})
+    ds = FolderDataset(dataset_dir)
+    names = [s.name for s, _ in ds.samples()]
+    assert names == ["a-netflix", "b-prime", "c-empty", "netflix/2026-12-10-001"]
+    assert [ds.name(p) for p in ds.unlabelled()] == ["d-unlabelled", "netflix/2026-12-10-002"]

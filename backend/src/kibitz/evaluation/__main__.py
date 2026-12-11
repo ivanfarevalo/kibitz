@@ -115,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
         recognizer=recognizer.name,
         dataset=str(args.dataset),
         outcomes=outcomes,
-        unlabelled=[p.name for p in dataset.unlabelled()],
+        unlabelled=[p.relative_to(dataset.root).as_posix() for p in dataset.unlabelled()],
         git_sha=_git_sha(),
     )
     stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H%M%SZ")

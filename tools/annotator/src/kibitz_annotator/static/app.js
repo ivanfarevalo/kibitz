@@ -357,10 +357,12 @@ async function suggestScreen(name) {
     state.screen = guess.corners;
     state.screenSource = "detection";
   } else {
-    const guess = await api(`/api/images/${enc(name)}/detect-screen`, { method: "POST", body: JSON.stringify({ prior: { corners: prior.corners } }) });
+    const body = { prior: { corners: prior.corners }, prior_image: prior.from };
+    const guess = await api(`/api/images/${enc(name)}/detect-screen`, { method: "POST", body: JSON.stringify(body) });
     if (current() !== name || state.screen) return;
     state.screen = guess.corners ?? prior.corners;
-    state.screenSource = `${prior.from}${guess.corners ? " (refined)" : ""}`;
+    const how = { tracked: " (tracked)", outline: " (snapped to outline)" }[guess.method] ?? " (copied)";
+    state.screenSource = `${prior.from}${how}`;
   }
   state.screenSuggested = true;
   renderMeta();
@@ -611,9 +613,21 @@ async function openImage(i) {
 
 function renderImageList() {
   const sel = /** @type {HTMLSelectElement} */ ($("#image-select"));
-  sel.replaceChildren(...state.images.map((im, i) => {
+  /** @type {Map<string, HTMLElement[]>} */
+  const groups = new Map();
+  state.images.forEach((im, i) => {
     const mark = im.labelled ? `✓ ${im.titles}${im.unidentified ? `+${im.unidentified}?` : ""}` : "·";
-    return el("option", { value: String(i), textContent: `${mark}  ${im.name}`, selected: i === state.index });
+    const short = im.folder ? im.name.slice(im.folder.length + 1) : im.name;
+    const option = el("option", { value: String(i), textContent: `${mark}  ${short}`, selected: i === state.index });
+    groups.set(im.folder, [...(groups.get(im.folder) ?? []), option]);
+  });
+  // One group per folder (screens/netflix/ → "netflix"); photos at the top level need none.
+  sel.replaceChildren(...[...groups].flatMap(([folder, options]) => {
+    if (!folder) return options;
+    const done = state.images.filter((im) => im.folder === folder && im.labelled).length;
+    const group = el("optgroup", { label: `${folder} (${done}/${options.length} labelled)` });
+    group.append(...options);
+    return [group];
   }));
   $("#position").textContent = state.images.length ? `${state.index + 1} / ${state.images.length}` : "";
 }

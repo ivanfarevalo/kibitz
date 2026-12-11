@@ -1,3 +1,4 @@
+import cv2
 import numpy as np
 import pytest
 from kibitz.domain.recognition import Box
@@ -10,6 +11,7 @@ from kibitz_annotator.detect import (
     order_corners,
     quad_iou,
     reading_order,
+    track_screen,
 )
 
 
@@ -76,3 +78,65 @@ def test_reading_order_groups_slanted_rows() -> None:
     assert [(b.box.x, b.box.y) for b in ordered] == [
         (0.1, 0.24), (0.35, 0.22), (0.6, 0.20), (0.1, 0.5), (0.4, 0.48),
     ]  # fmt: skip
+
+
+# ----------------------------------------------------------------- tracking between photos
+
+ROOM_SCREEN = np.array([(560, 380), (1240, 400), (1230, 780), (570, 790)], np.float32)
+CAMERA_MOVED = np.array([[1.04, 0.02, -60], [-0.015, 1.04, 35], [0.00001, 0.0, 1]], np.float64)
+
+
+def room_photo(seed: int, screen_seed: int, moved: bool = False) -> bytes:
+    """A cluttered room (shapes the matcher can lock onto) with a screen showing changing content;
+    optionally seen from a camera that moved (CAMERA_MOVED)."""
+    rng = np.random.default_rng(seed)
+    img = np.full((1100, 1800, 3), 120, np.uint8)
+    for _ in range(400):
+        colour = tuple(int(c) for c in rng.integers(0, 255, 3))
+        x, y = int(rng.integers(0, 1800)), int(rng.integers(0, 1100))
+        if rng.random() < 0.5:
+            cv2.circle(img, (x, y), int(rng.integers(5, 40)), colour, -1)
+        else:
+            cv2.rectangle(
+                img,
+                (x, y),
+                (x + int(rng.integers(10, 80)), y + int(rng.integers(10, 80))),
+                colour,
+                -1,
+            )
+    content = np.random.default_rng(screen_seed).integers(0, 255, (60, 100, 3)).astype(np.uint8)
+    content = cv2.resize(content, (680, 400), interpolation=cv2.INTER_NEAREST)
+    flat = np.array([(0, 0), (680, 0), (680, 400), (0, 400)], np.float32)
+    warp = cv2.getPerspectiveTransform(flat, ROOM_SCREEN)
+    screen = cv2.warpPerspective(content, warp, (1800, 1100))
+    mask = np.zeros((1100, 1800), np.uint8)
+    cv2.fillConvexPoly(mask, ROOM_SCREEN.astype(np.int32), 255)
+    img[mask > 0] = screen[mask > 0]
+    if moved:
+        img = cv2.warpPerspective(img, CAMERA_MOVED, (1800, 1100), borderValue=(120, 120, 120))
+    ok, jpeg = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    assert ok
+    return jpeg.tobytes()
+
+
+def fractions(points: np.ndarray) -> list[tuple[float, float]]:
+    return [(float(x) / 1800, float(y) / 1100) for x, y in points]
+
+
+def test_track_screen_follows_the_camera_between_photos() -> None:
+    before = room_photo(seed=1, screen_seed=10)
+    after = room_photo(seed=1, screen_seed=11, moved=True)  # new content, camera moved
+    expected = cv2.perspectiveTransform(ROOM_SCREEN.reshape(-1, 1, 2), CAMERA_MOVED).reshape(4, 2)
+
+    guess = track_screen(before, fractions(ROOM_SCREEN), after)
+
+    assert guess is not None
+    error = np.abs(np.array(guess.corners) - np.array(fractions(expected))).max()
+    assert error < 0.005  # under half a percent of the photo: a few pixels
+    assert guess.score > 0.5
+
+
+def test_track_screen_gives_up_on_a_different_room() -> None:
+    before = room_photo(seed=1, screen_seed=10)
+    elsewhere = room_photo(seed=2, screen_seed=10)
+    assert track_screen(before, fractions(ROOM_SCREEN), elsewhere) is None
