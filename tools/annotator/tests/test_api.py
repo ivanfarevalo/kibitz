@@ -1,4 +1,7 @@
+from pathlib import Path
+
 from fastapi.testclient import TestClient
+from scene import make_scene
 
 GOOD_LABEL = {
     "service": "netflix",
@@ -104,3 +107,35 @@ def test_ocr_photo_ignores_ui_text(client: TestClient) -> None:
 
 def test_import_endpoint(client: TestClient) -> None:
     assert client.post("/api/import").json() == {"imported": [], "skipped": []}
+
+
+# ----------------------------------------------------------------- detection
+
+
+def test_detect_screen_and_tiles_endpoints(client: TestClient, screens: Path) -> None:
+    scene = make_scene()
+    (screens / "2026-12-12-003.jpg").write_bytes(scene.jpeg)
+
+    screen = client.post("/api/images/2026-12-12-003.jpg/detect-screen", json={"prior": None})
+    assert len(screen.json()["corners"]) == 4
+
+    body = {"screen": {"corners": scene.screen}}
+    tiles = client.post("/api/images/2026-12-12-003.jpg/detect-tiles", json=body).json()["tiles"]
+    assert len(tiles) == len(scene.tiles)
+    assert set(tiles[0]["box"]) == {"x", "y", "w", "h"}
+
+
+def test_detect_screen_without_an_outline(client: TestClient) -> None:
+    body = client.post("/api/images/2026-12-12-002.jpg/detect-screen", json={"prior": None}).json()
+    assert body == {"corners": None, "score": 0.0}
+
+
+def test_prior_screen_comes_from_the_nearest_photo_with_one(client: TestClient) -> None:
+    none = {"from": None, "corners": None}
+    assert client.get("/api/images/2026-12-12-002.jpg/prior-screen").json() == none
+    client.put("/api/images/2026-12-12-001.jpg/label", json=GOOD_LABEL)
+    prior = client.get("/api/images/2026-12-12-002.jpg/prior-screen").json()
+    assert prior == {"from": "2026-12-12-001.jpg", "corners": GOOD_LABEL["screen"]["corners"]}
+    # A photo never uses its own screen; 001 has no other photo with one.
+    assert client.get("/api/images/2026-12-12-001.jpg/prior-screen").json() == none
+    assert client.get("/api/images/nope.jpg/prior-screen").status_code == 404

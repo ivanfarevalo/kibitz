@@ -41,5 +41,7 @@ stored sideways (EXIF rotation) and carrying GPS location.
   measured; the wrong-match list and manual search cover its misses.
 - Boxes and screen corners accumulate from the first photo, ready for localization metrics and
   model training.
-- Next: deterministic tile detection (OpenCV rectangles) to pre-draw boxes; reverse image search
-  per tile once the poster-embedding index exists.
+- Added 2026-12-10: deterministic screen and tile detection (OpenCV). The screen is pre-filled
+  from the nearest photo that has one and refined by detection (saved only once accepted); tiles
+  are found inside the flattened screen. Next: reverse image search per tile once the
+  poster-embedding index exists.

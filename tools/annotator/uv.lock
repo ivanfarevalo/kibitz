@@ -266,7 +266,9 @@ source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "kibitz" },
+    { name = "numpy" },
     { name = "onnxruntime" },
+    { name = "opencv-python-headless" },
     { name = "pillow" },
     { name = "pillow-heif" },
     { name = "rapidocr" },
@@ -286,7 +288,9 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.167.0" },
     { name = "kibitz", editable = "../../backend" },
+    { name = "numpy", specifier = ">=2.5.5" },
     { name = "onnxruntime", specifier = ">=1.32.0" },
+    { name = "opencv-python-headless", specifier = ">=5.1.0.95" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pillow-heif", specifier = ">=1.9.0" },
     { name = "rapidocr", specifier = ">=3.10.1" },

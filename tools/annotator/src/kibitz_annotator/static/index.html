@@ -19,7 +19,10 @@
       <button data-mode="tile" title="Drag to draw a tile box (B)">Tile <kbd>B</kbd></button>
       <button data-mode="screen" title="Click the 4 corners of the TV screen (Q)">Screen <kbd>Q</kbd></button>
     </div>
+    <button id="detect-screen" title="Find the TV screen's corners (D)">Detect screen <kbd>D</kbd></button>
+    <button id="find-tiles" title="Find tile rectangles inside the screen (F)">Find tiles <kbd>F</kbd></button>
     <button id="suggest" title="OCR the whole photo and add every confident title">Suggest from OCR</button>
+    <label class="check"><input type="checkbox" id="auto-tiles" checked> Find tiles when screen set</label>
     <label class="check"><input type="checkbox" id="auto-ocr" checked> OCR new boxes</label>
     <span class="grow"></span>
     <button id="import" title="Import new photos from lab/data/inbox">Import inbox</button>
@@ -46,7 +49,9 @@
       <details class="help">
         <summary>How to label</summary>
         <ul>
-          <li><kbd>Q</kbd> then click the TV's 4 corners (any order).</li>
+          <li>The screen is pre-filled from the previous photo (dashed): <kbd>Enter</kbd> accepts it, or drag a corner.</li>
+          <li><kbd>Q</kbd> then click the TV's 4 corners (any order), or <kbd>D</kbd> to detect them.</li>
+          <li><kbd>F</kbd> finds tile rectangles inside the screen (also runs when the screen is set).</li>
           <li><kbd>B</kbd> then drag a box around each tile; OCR suggests the title.</li>
           <li>Pick a suggestion, search, or leave a tile unidentified if you can't tell.</li>
           <li><kbd>V</kbd> to move or resize; <kbd>Delete</kbd> removes the selected box.</li>

@@ -55,8 +55,10 @@ It imports photos (HEIC/JPEG → upright JPEG, metadata and GPS stripped) into
 }
 ```
 
-- **Screen:** the TV's 4 corners (top-left, top-right, bottom-right, bottom-left).
-- **Titles:** a box around every tile you can identify, with its IMDb title.
+- **Screen:** the TV's 4 corners (top-left, top-right, bottom-right, bottom-left). Pre-filled from
+  the previous photo and refined automatically; press Enter to accept.
+- **Titles:** a box around every tile you can identify, with its IMDb title. Find tiles proposes
+  the boxes and OCR suggests titles; you confirm or fix.
 - **Unidentified:** tiles you can see but can't name (still useful for training a tile detector).
 
 All coordinates are fractions (0–1) of the photo. The harness scores `titles[].imdb_id`; boxes and
