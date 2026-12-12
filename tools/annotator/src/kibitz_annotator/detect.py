@@ -49,14 +49,42 @@ class TileGuess:
     box: Box
     score: float  # rectangularity, 0-1
     partial: bool = False  # touches the screen's edge, so probably cut off
+    screen_box: Box | None = None  # the same tile as fractions of the flattened screen
 
 
-def decode(image: bytes) -> MatLike:
-    """Upright BGR image as the browser shows it (EXIF rotation applied), long edge capped."""
+def decode(image: bytes, max_edge: int | None = WORK_EDGE) -> MatLike:
+    """Upright BGR image as the browser shows it (EXIF rotation applied), long edge capped
+    (`None`: full resolution)."""
     with Image.open(io.BytesIO(image)) as img:
         rgb = ImageOps.exif_transpose(img).convert("RGB")
-    rgb.thumbnail((WORK_EDGE, WORK_EDGE), Image.Resampling.LANCZOS)
+    if max_edge is not None:
+        rgb.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
     return cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR)
+
+
+SCREEN_ASPECT = 16 / 9  # TVs are 16:9; better than guessing the shape from a slanted outline
+MAX_SCREEN_WIDTH = 2400
+
+
+def rectify(image: bytes, screen: Quad) -> bytes:
+    """The screen warped flat (a homography from its 4 corners to a 16:9 rectangle), at the
+    photo's own resolution across the screen, as JPEG. A point at fractions (u, v) of this image
+    is the screen point (u, v): the same mapping as the unit square onto the corners."""
+    img = decode(image, max_edge=None)
+    h, w = img.shape[:2]
+    quad = order_corners(np.array(screen, dtype=np.float32) * np.array([w, h], np.float32))
+    tl, tr, br, bl = quad
+    across = max(float(np.linalg.norm(tr - tl)), float(np.linalg.norm(br - bl)))
+    width = int(min(MAX_SCREEN_WIDTH, max(320.0, across)))
+    height = round(width / SCREEN_ASPECT)
+    target = np.array([[0, 0], [width, 0], [width, height], [0, height]], np.float32)
+    flat = cv2.warpPerspective(
+        img, cv2.getPerspectiveTransform(quad, target), (width, height), flags=cv2.INTER_CUBIC
+    )
+    ok, jpeg = cv2.imencode(".jpg", flat, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    if not ok:
+        raise ValueError("could not encode the screen view")
+    return jpeg.tobytes()
 
 
 def order_corners(points: Points) -> Points:
@@ -276,7 +304,17 @@ def detect_tiles(image: bytes, screen: Quad) -> list[TileGuess]:
             w=round(float(right - left), 4),
             h=round(float(bottom - top), 4),
         )
-        tiles.append(TileGuess(box=box, score=round(float(score), 3), partial=bool(partial)))
+        screen_box = Box(
+            x=round(x / fw, 4), y=round(y / fh, 4), w=round(bw / fw, 4), h=round(bh / fh, 4)
+        )
+        tiles.append(
+            TileGuess(
+                box=box,
+                score=round(float(score), 3),
+                partial=bool(partial),
+                screen_box=screen_box,
+            )
+        )
     return reading_order(tiles)
 
 

@@ -210,3 +210,52 @@ def test_ui_files_are_never_served_stale(client: TestClient) -> None:
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-cache"
     assert "cache-control" not in client.get("/api/images").headers
+
+
+# ----------------------------------------------------------------- screen view
+
+WHOLE_PHOTO = [[0, 0], [1, 0], [1, 1], [0, 1]]
+
+
+def test_screen_view_is_the_flattened_screen(client: TestClient, screens: Path) -> None:
+    scene = make_scene()
+    (screens / "2026-12-12-003.jpg").write_bytes(scene.jpeg)
+    corners = ",".join(str(v) for point in scene.screen for v in point)
+    res = client.get(f"/api/images/2026-12-12-003.jpg/screen-view?corners={corners}")
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "image/jpeg"
+    assert res.content[:2] == b"\xff\xd8"
+
+
+def test_screen_view_needs_eight_numbers(client: TestClient) -> None:
+    for bad in ["0,0,1,0,1,1,0", "a,b,c,d,e,f,g,h", "0,0,1,0,1,1,0,2"]:
+        res = client.get(f"/api/images/2026-12-12-001.jpg/screen-view?corners={bad}")
+        assert res.status_code == 422, bad
+
+
+def test_ocr_reads_a_tile_from_the_flattened_screen(client: TestClient) -> None:
+    box = {"x": 0.04, "y": 0.12, "w": 0.5, "h": 0.2}  # around "BREAKING BAD"
+    body = {"box": box, "screen": {"corners": WHOLE_PHOTO}, "screen_box": box}
+    found = client.post("/api/images/2026-12-12-001.jpg/ocr", json=body).json()
+    assert found["suggestions"][0]["imdb_id"] == "tt0903747"
+
+
+def test_detect_tiles_returns_screen_boxes(client: TestClient, screens: Path) -> None:
+    scene = make_scene()
+    (screens / "2026-12-12-003.jpg").write_bytes(scene.jpeg)
+    body = {"screen": {"corners": scene.screen}}
+    tiles = client.post("/api/images/2026-12-12-003.jpg/detect-tiles", json=body).json()["tiles"]
+    assert all(0 <= t["screen_box"]["x"] <= 1 and t["screen_box"]["w"] > 0 for t in tiles)
+    # The landscape row is one row on the flat screen: the same top, give or take a pixel.
+    tops = sorted(t["screen_box"]["y"] for t in tiles)[:5]
+    assert tops[-1] - tops[0] < 0.01
+
+
+def test_screen_boxes_are_saved_with_the_label(client: TestClient) -> None:
+    sbox = {"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.25}
+    photo_box = {"x": 0.55, "y": 0.55, "w": 0.3, "h": 0.2}
+    label = {**GOOD_LABEL, "unidentified": [{"box": photo_box, "screen_box": sbox}]}
+    assert client.put("/api/images/2026-12-12-001.jpg/label", json=label).status_code == 200
+    saved = client.get("/api/images/2026-12-12-001.jpg/label").json()
+    assert saved["unidentified"][0]["screen_box"] == sbox
+    assert saved["titles"][0]["screen_box"] is None  # older labels have none; the UI derives it

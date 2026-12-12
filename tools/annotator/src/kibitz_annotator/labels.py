@@ -59,12 +59,16 @@ class TitleLabel(BaseModel):
     title: str
     box: BoxLabel | None = None
     partial: bool = False  # cut off by the screen's edge (e.g. the next row peeking in)
+    # The tile as fractions of the flattened screen (0,0 = the screen's top-left corner): drawn
+    # there when the screen is set, so it stays put relative to the TV from photo to photo.
+    screen_box: BoxLabel | None = None
 
 
 class TileLabel(BaseModel):
     box: BoxLabel
     note: str = ""
     partial: bool = False
+    screen_box: BoxLabel | None = None
 
 
 class Label(BaseModel):

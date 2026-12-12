@@ -5,14 +5,14 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from kibitz.adapters.sqlite_index import SqliteTitleIndex
 from kibitz.domain.errors import InvalidImageError
 from kibitz.domain.recognition import Box
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
-from kibitz_annotator.detect import detect_screen, detect_tiles, track_screen
+from kibitz_annotator.detect import detect_screen, detect_tiles, rectify, track_screen
 from kibitz_annotator.images import folder_of, image_name, import_inbox, list_images
 from kibitz_annotator.labels import SERVICES, BoxLabel, Label, ScreenLabel, load_label, save_label
 from kibitz_annotator.suggest import Suggester, describe
@@ -29,6 +29,9 @@ class Config:
 
 class OcrRequest(BaseModel):
     box: BoxLabel
+    # When both are given, OCR reads the tile from the flattened screen instead of the photo.
+    screen: ScreenLabel | None = None
+    screen_box: BoxLabel | None = None
 
 
 class ScreenRequest(BaseModel):
@@ -113,11 +116,39 @@ def create_app(config: Config) -> FastAPI:
     def put_label(name: str, label: Label) -> Label:
         return save_label(image_path(name), label)
 
+    screen_views: dict[tuple[str, tuple[float, ...]], bytes] = {}
+
+    def screen_view_bytes(name: str, corners: list[tuple[float, float]]) -> bytes:
+        key = (name, tuple(round(v, 4) for point in corners for v in point))
+        if key not in screen_views:
+            if len(screen_views) >= 8:
+                screen_views.pop(next(iter(screen_views)))  # oldest first
+            screen_views[key] = rectify(image_path(name).read_bytes(), corners)
+        return screen_views[key]
+
+    @app.get("/api/images/{name:path}/screen-view")
+    def screen_view(name: str, corners: str) -> Response:
+        """The screen flattened to a 16:9 image, for drawing tiles on. `corners`: 8
+        comma-separated fractions, TL TR BR BL as x,y pairs."""
+        try:
+            values = [float(v) for v in corners.split(",")]
+            if len(values) != 8:
+                raise ValueError
+            quad = ScreenLabel(corners=[(values[i], values[i + 1]) for i in range(0, 8, 2)])
+        except (ValueError, ValidationError) as exc:
+            raise HTTPException(422, "corners: 8 comma-separated fractions") from exc
+        return Response(screen_view_bytes(name, quad.corners), media_type="image/jpeg")
+
     @app.post("/api/images/{name:path}/ocr")
     def ocr_box(name: str, request: OcrRequest) -> dict[str, Any]:
-        image = image_path(name).read_bytes()
+        if request.screen is not None and request.screen_box is not None:
+            image = screen_view_bytes(name, request.screen.corners)
+            box = _to_box(request.screen_box)
+        else:
+            image = image_path(name).read_bytes()
+            box = _to_box(request.box)
         try:
-            lines, suggestions = suggester.ocr_box(image, _to_box(request.box))
+            lines, suggestions = suggester.ocr_box(image, box)
         except InvalidImageError as exc:
             raise HTTPException(422, exc.message) from exc
         return {"lines": lines, "suggestions": [_suggestion(s) for s in suggestions]}
@@ -160,7 +191,15 @@ def create_app(config: Config) -> FastAPI:
     def find_tiles(name: str, request: TilesRequest) -> dict[str, Any]:
         tiles = detect_tiles(image_path(name).read_bytes(), request.screen.corners)
         return {
-            "tiles": [{"box": asdict(t.box), "score": t.score, "partial": t.partial} for t in tiles]
+            "tiles": [
+                {
+                    "box": asdict(t.box),
+                    "screen_box": asdict(t.screen_box) if t.screen_box else None,
+                    "score": t.score,
+                    "partial": t.partial,
+                }
+                for t in tiles
+            ]
         }
 
     @app.get("/api/search")

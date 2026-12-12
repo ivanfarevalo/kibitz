@@ -25,10 +25,16 @@ just annotate      # imports lab/data/inbox, opens http://127.0.0.1:8010
    detected from scratch (on real photos, expect to fix a corner or two there). <kbd>Enter</kbd> (or **Accept**, or dragging a corner) keeps it; it's
    never saved until you do. Or press <kbd>Q</kbd> and click the 4 corners, or <kbd>D</kbd> to
    detect them.
-3. **Tiles:** once the screen is set, **Find tiles** (<kbd>F</kbd>, also automatic) proposes a
-   box for every tile rectangle inside it; OCR then reads each one. Add missed tiles with
-   <kbd>B</kbd> (drag a box). New boxes take the top OCR suggestion automatically when the
-   product's own lookup is confident.
+3. **Tiles, on the screen view:** once the screen is set (or a photo with one opens), the
+   canvas shows the **screen view**: the TV flattened square-on (a homography from its 4
+   corners), so boxes are true rectangles that fit tiles without catching neighbouring text.
+   <kbd>S</kbd> switches between it and the photo (remembered for the next photos); on the photo,
+   tiles show as their slanted outlines. A new photo starts with **the previous photo's tiles**
+   (boxes and partial flags, no titles), placed on this photo's screen: photos taken in a row
+   show the same layout, so delete or adjust what changed. **Find tiles** (<kbd>F</kbd>, also
+   automatic) then adds any tile it finds that isn't already covered; OCR reads the new ones from
+   the flattened screen. Add missed tiles with <kbd>B</kbd> (drag a box). New boxes take the top
+   OCR suggestion automatically when the product's own lookup is confident.
 4. **Fix or confirm:** pick an OCR suggestion, search IMDb titles by name, or leave a tile
    unidentified (keep its box). **Partly visible** (<kbd>P</kbd>) marks a tile cut off by the
    screen's edge; tiles found touching the edge start marked (violet, ◐). Label a title only if
@@ -55,7 +61,10 @@ Pixel data stays on your machine: the server binds to 127.0.0.1 and `lab/data/` 
 ## Label format (schema v2)
 
 One JSON file next to each photo; documented in `src/kibitz_annotator/labels.py`. Coordinates
-are fractions (0–1) of the upright photo, origin top-left. Unidentified tiles keep their boxes
+are fractions (0–1) of the upright photo, origin top-left. Tiles drawn once the screen is set
+also have a `screen_box`: the tile as fractions of the flattened screen, where (u, v) is the
+point the homography from the unit square onto the 4 corners sends into the photo. `box` is then
+the bounding box of that tile's outline in the photo. Unidentified tiles keep their boxes
 (training data for a tile detector) without counting in title precision/recall. The evaluation
 harness reads `service` and `titles[].imdb_id` and ignores the rest, so v1 labels still work.
 

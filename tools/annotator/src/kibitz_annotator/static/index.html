@@ -20,6 +20,7 @@
       <button data-mode="tile" title="Drag to draw a tile box (B)">Tile <kbd>B</kbd></button>
       <button data-mode="screen" title="Click the 4 corners of the TV screen (Q)">Screen <kbd>Q</kbd></button>
     </div>
+    <button id="view-toggle" title="Show the photo, or the screen flattened to draw tiles on (S)">Photo view <kbd>S</kbd></button>
     <button id="detect-screen" title="Find the TV screen's corners (D)">Detect screen <kbd>D</kbd></button>
     <button id="find-tiles" title="Find tile rectangles inside the screen (F)">Find tiles <kbd>F</kbd></button>
     <button id="suggest" title="OCR the whole photo and add every confident title">Suggest from OCR</button>
@@ -54,6 +55,8 @@
         <ul>
           <li>The screen is pre-filled from the previous photo (dashed): <kbd>Enter</kbd> accepts it, or drag a corner.</li>
           <li><kbd>Q</kbd> then click the TV's 4 corners (any order), or <kbd>D</kbd> to detect them.</li>
+          <li>Once the screen is set, you draw on the <b>screen view</b>: the TV flattened square-on, so boxes fit tiles exactly. <kbd>S</kbd> switches between it and the photo.</li>
+          <li>A new photo starts with the previous photo's tiles (boxes and partial flags, placed on its screen); <kbd>F</kbd> adds any others it finds.</li>
           <li><kbd>F</kbd> finds tile rectangles inside the screen (also runs when the screen is set).</li>
           <li><kbd>B</kbd> then drag a box around each tile; OCR suggests the title.</li>
           <li>Pick a suggestion, search, or leave a tile unidentified if you can't tell.</li>
