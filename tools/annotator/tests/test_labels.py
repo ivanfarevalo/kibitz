@@ -97,3 +97,16 @@ def test_partial_flag_round_trips_and_defaults_to_false(tmp_path: Path) -> None:
     # Labels saved before the flag existed load as fully visible.
     old = Label.model_validate({"unidentified": [{"box": box}], "titles": []})
     assert old.unidentified[0].partial is False
+
+
+def test_concurrent_saves_of_one_label_all_succeed(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    image = tmp_path / "a.jpg"
+    image.write_bytes(b"")
+    labels = [Label(notes=f"save {i}") for i in range(20)]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        saved = list(pool.map(lambda label: save_label(image, label), labels))
+    assert len(saved) == 20  # none raised
+    assert load_label(image).notes.startswith("save ")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["a.jpg", "a.json"]  # no temp files left

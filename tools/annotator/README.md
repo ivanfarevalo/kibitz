@@ -25,21 +25,37 @@ just annotate      # imports lab/data/inbox, opens http://127.0.0.1:8010
    detected from scratch (on real photos, expect to fix a corner or two there). <kbd>Enter</kbd> (or **Accept**, or dragging a corner) keeps it; it's
    never saved until you do. Or press <kbd>Q</kbd> and click the 4 corners, or <kbd>D</kbd> to
    detect them.
-3. **Tiles:** once the screen is set, **Find tiles** (<kbd>F</kbd>, also automatic) proposes a
-   box for every tile rectangle inside it; OCR then reads each one. Add missed tiles with
-   <kbd>B</kbd> (drag a box). New boxes take the top OCR suggestion automatically when the
-   product's own lookup is confident.
+3. **Tiles, on the screen view:** once the screen is set (or a photo with one opens), the
+   canvas shows the **screen view**: the TV flattened square-on (a homography from its 4
+   corners), so boxes are true rectangles that fit tiles without catching neighbouring text.
+   <kbd>S</kbd> switches between it and the photo (remembered for the next photos); on the photo,
+   tiles show as their slanted outlines. A new photo starts with **the previous photo's tiles**
+   (boxes and partial flags, no titles), placed on this photo's screen: photos taken in a row
+   show the same layout, so delete or adjust what changed. **Find tiles** (<kbd>F</kbd>, also
+   automatic) then adds any tile it finds that isn't already covered; OCR reads the new ones from
+   the flattened screen. Add missed tiles with <kbd>B</kbd> (drag a box). New boxes take the top
+   OCR suggestion automatically when the product's own lookup is confident.
 4. **Fix or confirm:** pick an OCR suggestion, search IMDb titles by name, or leave a tile
-   unidentified (keep its box). **Partly visible** (<kbd>P</kbd>) marks a tile cut off by the
+   unidentified (keep its box). A title our index lacks (new releases with few votes, under 500
+   votes, TV specials): paste its imdb.com link or `tt…` ID into the search box and pick it; it's
+   saved with that ID and the name you typed. Whatever you type for an untitled tile is kept as
+   its `note`. **Partly visible** (<kbd>P</kbd>) marks a tile cut off by the
    screen's edge; tiles found touching the edge start marked (violet, ◐). Label a title only if
    the photo itself shows what it is: see the labelling rule in `lab/README.md`. Each title shows its year, type, IMDb rating, votes and a link to imdb.com.
    **Suggest from OCR** pre-draws a box for every confident title in the whole photo, which you
    then stretch to cover the tile.
-5. **Zoom** to read small text: pinch or <kbd>Ctrl/Cmd</kbd>+scroll zooms around the cursor
-   (the full-resolution photo, not a blown-up preview); two-finger scroll or <kbd>Space</kbd>+drag
-   pans. <kbd>Z</kbd> zooms to the screen and stays on for the following photos (they share the
-   spot); <kbd>0</kbd> shows the whole photo again; <kbd>+</kbd>/<kbd>−</kbd> step.
-6. **Save:** <kbd>Ctrl/Cmd</kbd>+<kbd>S</kbd>. Moving to another photo (<kbd>←</kbd>
+5. **Zoom** to read small text: the mouse wheel or a pinch zooms around the cursor (the
+   full-resolution photo, not a blown-up preview, and in Safari too); drag an empty part of the
+   photo, or hold <kbd>Space</kbd> and drag, to move around. <kbd>Z</kbd> zooms to the screen and
+   stays on for the following photos (they share the spot); <kbd>0</kbd> shows the whole photo
+   again; <kbd>+</kbd>/<kbd>−</kbd> step.
+6. **Undo:** <kbd>Ctrl/Cmd</kbd>+<kbd>Z</kbd> (or **↶ Undo**) steps back through this photo's
+   edits (boxes, titles, screen corners, partial, service, notes); <kbd>Ctrl/Cmd</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>
+   redoes. In a text box it's the box's own text undo.
+7. **Saving is automatic:** a second after each edit (and when you change photo). If the server
+   is down (restarting), it retries until it's back; a refresh or a new tab reopens the photo you
+   were on. <kbd>Ctrl/Cmd</kbd>+<kbd>S</kbd> still saves at once.
+8. **Save:** <kbd>Ctrl/Cmd</kbd>+<kbd>S</kbd>. Moving to another photo (<kbd>←</kbd>
    <kbd>→</kbd>) saves automatically. <kbd>V</kbd> selects, moves and resizes;
    <kbd>Delete</kbd> removes the selected box. Open a specific photo with `/?image=NAME`.
 
@@ -48,7 +64,10 @@ Pixel data stays on your machine: the server binds to 127.0.0.1 and `lab/data/` 
 ## Label format (schema v2)
 
 One JSON file next to each photo; documented in `src/kibitz_annotator/labels.py`. Coordinates
-are fractions (0–1) of the upright photo, origin top-left. Unidentified tiles keep their boxes
+are fractions (0–1) of the upright photo, origin top-left. Tiles drawn once the screen is set
+also have a `screen_box`: the tile as fractions of the flattened screen, where (u, v) is the
+point the homography from the unit square onto the 4 corners sends into the photo. `box` is then
+the bounding box of that tile's outline in the photo. Unidentified tiles keep their boxes
 (training data for a tile detector) without counting in title precision/recall. The evaluation
 harness reads `service` and `titles[].imdb_id` and ignores the rest, so v1 labels still work.
 
