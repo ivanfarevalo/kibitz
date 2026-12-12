@@ -39,7 +39,10 @@ just annotate      # imports lab/data/inbox, opens http://127.0.0.1:8010
    (the full-resolution photo, not a blown-up preview); two-finger scroll or <kbd>Space</kbd>+drag
    pans. <kbd>Z</kbd> zooms to the screen and stays on for the following photos (they share the
    spot); <kbd>0</kbd> shows the whole photo again; <kbd>+</kbd>/<kbd>−</kbd> step.
-6. **Save:** <kbd>Ctrl/Cmd</kbd>+<kbd>S</kbd>. Moving to another photo (<kbd>←</kbd>
+6. **Undo:** <kbd>Ctrl/Cmd</kbd>+<kbd>Z</kbd> (or **↶ Undo**) steps back through this photo's
+   edits (boxes, titles, screen corners, partial, service, notes); <kbd>Ctrl/Cmd</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>
+   redoes. In a text box it's the box's own text undo.
+7. **Save:** <kbd>Ctrl/Cmd</kbd>+<kbd>S</kbd>. Moving to another photo (<kbd>←</kbd>
    <kbd>→</kbd>) saves automatically. <kbd>V</kbd> selects, moves and resizes;
    <kbd>Delete</kbd> removes the selected box. Open a specific photo with `/?image=NAME`.
 

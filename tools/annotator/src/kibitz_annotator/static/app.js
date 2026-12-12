@@ -268,6 +268,85 @@ function dot(x, y, color) {
 function markDirty() {
   state.dirty = true;
   status("Unsaved changes", "dirty");
+  record();
+}
+
+// ------------------------------------------------------------------ undo / redo
+
+// Every edit calls markDirty() once it's done, so the history is a list of snapshots of the
+// photo's label, one per edit; `at` is the one on screen. Reset when another photo opens.
+const undoLog = { /** @type {string[]} */ snaps: [], at: -1, lastNotesEdit: 0 };
+
+function snapshot() {
+  return JSON.stringify({
+    items: state.items.map((it) => ({
+      id: it.id, box: it.box, imdb_id: it.imdb_id, title: it.title, meta: it.meta,
+      ocr: it.ocr, partial: !!it.partial, note: it.note ?? "",
+    })),
+    screen: state.screen,
+    screenSuggested: state.screenSuggested,
+    screenSource: state.screenSource,
+    service: /** @type {HTMLSelectElement} */ ($("#service")).value,
+    notes: /** @type {HTMLInputElement} */ ($("#notes")).value,
+  });
+}
+
+function resetHistory() {
+  undoLog.snaps = [snapshot()];
+  undoLog.at = 0;
+  showHistory();
+}
+
+/** A change that isn't an edit (a suggested screen arriving): fold it into the current step. */
+function rebase() {
+  undoLog.snaps[undoLog.at] = snapshot();
+}
+
+function record() {
+  const snap = snapshot();
+  if (snap === undoLog.snaps[undoLog.at]) return;
+  // Typing in Notes is one step, not one per keystroke.
+  const typingNotes = document.activeElement === $("#notes");
+  const now = Date.now();
+  if (typingNotes && undoLog.at > 0 && now - undoLog.lastNotesEdit < 1500) undoLog.snaps[undoLog.at] = snap;
+  else {
+    undoLog.snaps = undoLog.snaps.slice(0, undoLog.at + 1);
+    undoLog.snaps.push(snap);
+    if (undoLog.snaps.length > 200) undoLog.snaps.shift();
+    undoLog.at = undoLog.snaps.length - 1;
+  }
+  undoLog.lastNotesEdit = typingNotes ? now : 0;
+  showHistory();
+}
+
+/** @param {number} step -1 to undo, +1 to redo */
+function travel(step) {
+  const at = undoLog.at + step;
+  if (at < 0 || at >= undoLog.snaps.length) {
+    status(step < 0 ? "Nothing to undo" : "Nothing to redo");
+    return;
+  }
+  undoLog.at = at;
+  const s = JSON.parse(undoLog.snaps[at]);
+  state.items = s.items.map((/** @type {any} */ it) => ({ ...it, ocrLoading: false, results: [] }));
+  state.nextId = Math.max(state.nextId, ...state.items.map((it) => it.id + 1));
+  if (!state.items.some((it) => it.id === state.selected)) state.selected = null;
+  state.screen = s.screen;
+  state.screenSuggested = s.screenSuggested;
+  state.screenSource = s.screenSource;
+  /** @type {HTMLSelectElement} */ ($("#service")).value = s.service;
+  /** @type {HTMLInputElement} */ ($("#notes")).value = s.notes;
+  state.dirty = true;
+  status(step < 0 ? "Undone" : "Redone", "dirty");
+  showHistory();
+  renderMeta();
+  renderItems();
+  draw();
+}
+
+function showHistory() {
+  /** @type {HTMLButtonElement} */ ($("#undo")).disabled = undoLog.at <= 0;
+  /** @type {HTMLButtonElement} */ ($("#redo")).disabled = undoLog.at >= undoLog.snaps.length - 1;
 }
 
 /** @param {string} mode */
@@ -478,6 +557,7 @@ async function suggestScreen(name) {
     state.screenSource = `${prior.from}${how}`;
   }
   state.screenSuggested = true;
+  rebase();
   renderMeta();
   if (!(state.zoomToScreen && zoomToScreen())) draw();
   status(`Screen suggested from ${state.screenSource}: Enter to accept, or drag a corner`);
@@ -506,6 +586,7 @@ async function detectScreen() {
   state.screen = guess.corners;
   state.screenSuggested = true;
   state.screenSource = "detection";
+  record(); // asked for with D, so undoable (it isn't saved until accepted)
   renderMeta();
   draw();
   status("Screen detected: Enter to accept, or drag a corner");
@@ -703,12 +784,23 @@ function toLabel() {
   };
 }
 
-async function save() {
+// One save at a time: the save on changing photo and Cmd+S used to race on the server.
+let saving = Promise.resolve();
+
+function save() {
+  const run = saving.then(saveNow);
+  saving = run.catch(() => {});
+  return run;
+}
+
+async function saveNow() {
   const name = current();
   if (!name) return;
   try {
-    await api(`/api/images/${enc(name)}/label`, { method: "PUT", body: JSON.stringify(toLabel()) });
-    state.dirty = false;
+    const sent = JSON.stringify(toLabel());
+    await api(`/api/images/${enc(name)}/label`, { method: "PUT", body: sent });
+    // Edits made while the request was in flight are still unsaved.
+    state.dirty = current() === name && JSON.stringify(toLabel()) !== sent;
     const entry = state.images[state.index];
     entry.labelled = true;
     entry.titles = state.items.filter((it) => it.imdb_id).length;
@@ -738,6 +830,7 @@ async function openImage(i) {
   /** @type {HTMLSelectElement} */ ($("#service")).value = state.services.includes(label.service) ? label.service : "other";
   /** @type {HTMLInputElement} */ ($("#notes")).value = label.notes ?? "";
   state.dirty = false;
+  resetHistory();
 
   const img = new Image();
   img.src = `/api/images/${enc(name)}/file`;
@@ -801,6 +894,8 @@ async function init() {
   /** @type {HTMLSelectElement} */ ($("#service")).replaceChildren(...info.services.map((s) => el("option", { value: s, textContent: s })));
   if (!info.index_titles) status("No title index: run `just build-index` for search and OCR", "error");
 
+  $("#undo").addEventListener("click", () => travel(-1));
+  $("#redo").addEventListener("click", () => travel(1));
   $("#service").addEventListener("change", markDirty);
   $("#notes").addEventListener("input", markDirty);
   $("#notes").addEventListener("keydown", (e) => e.stopPropagation());
@@ -846,6 +941,12 @@ async function init() {
       t instanceof HTMLSelectElement ||
       t instanceof HTMLTextAreaElement;
     if (typing) return;
+    if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")) {
+      e.preventDefault();
+      travel(e.key.toLowerCase() === "y" || e.shiftKey ? 1 : -1);
+      return;
+    }
+    if (e.metaKey || e.ctrlKey) return; // leave other browser shortcuts alone
     if (e.key === " ") {
       e.preventDefault(); // hold Space and drag to pan
       state.spaceDown = true;

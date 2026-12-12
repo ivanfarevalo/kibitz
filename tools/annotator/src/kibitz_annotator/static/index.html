@@ -27,6 +27,8 @@
     <label class="check"><input type="checkbox" id="auto-ocr" checked> OCR new boxes</label>
     <span class="grow"></span>
     <button id="import" title="Import new photos from lab/data/inbox">Import inbox</button>
+    <button id="undo" title="Undo (Ctrl/Cmd+Z)" disabled>↶ Undo</button>
+    <button id="redo" title="Redo (Ctrl/Cmd+Shift+Z)" disabled>↷ Redo</button>
     <button id="save" class="primary" title="Save (Ctrl/Cmd+S)">Save</button>
     <span id="status" class="status" role="status"></span>
   </header>
@@ -56,6 +58,7 @@
           <li><kbd>B</kbd> then drag a box around each tile; OCR suggests the title.</li>
           <li>Pick a suggestion, search, or leave a tile unidentified if you can't tell.</li>
           <li><kbd>V</kbd> to move or resize; <kbd>Delete</kbd> removes the selected box.</li>
+          <li><kbd>Ctrl/Cmd</kbd>+<kbd>Z</kbd> undoes the last edit on this photo, <kbd>Ctrl/Cmd</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redoes.</li>
           <li>Zoom: pinch, or <kbd>Ctrl/Cmd</kbd>+scroll; <kbd>Z</kbd> zooms to the screen (and stays on for the next photos); <kbd>0</kbd> shows the whole photo; <kbd>+</kbd> <kbd>−</kbd>. Pan: two-finger scroll, or hold <kbd>Space</kbd> and drag.</li>
           <li><kbd>P</kbd> marks the selected tile partly visible (cut off by the screen's edge); tiles found touching the edge start marked. Label one only if you can still tell what it is.</li>
           <li><kbd>←</kbd> <kbd>→</kbd> change photo (saves automatically); <kbd>Ctrl/Cmd</kbd>+<kbd>S</kbd> saves.</li>
