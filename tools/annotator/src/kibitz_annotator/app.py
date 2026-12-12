@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from kibitz.adapters.sqlite_index import SqliteTitleIndex
@@ -173,6 +173,16 @@ def create_app(config: Config) -> FastAPI:
         if found is None:
             raise HTTPException(404, f"{imdb_id} is not in the title index")
         return describe(found)
+
+    @app.middleware("http")
+    async def no_stale_ui(request: Request, call_next: Any) -> Any:
+        # The UI changes while you label (it's a dev tool): make the browser check for a newer
+        # app.js on every load instead of reusing a cached one (unchanged files still come back
+        # as a quick 304).
+        response = await call_next(request)
+        if not request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     app.mount("/", StaticFiles(directory=STATIC, html=True), name="ui")
     return app

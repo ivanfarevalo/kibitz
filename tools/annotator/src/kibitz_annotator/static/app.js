@@ -187,18 +187,30 @@ canvas.addEventListener(
     if (!state.img) return;
     e.preventDefault();
     const r = canvas.getBoundingClientRect();
-    if (e.ctrlKey || e.metaKey) {
-      // Trackpad pinch arrives as ctrl+wheel; a mouse wheel zooms with Ctrl/Cmd held.
-      zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
-    } else {
-      state.view.ox -= e.deltaX;
-      state.view.oy -= e.deltaY;
-      clampView();
-      draw();
-    }
+    // The wheel zooms around the cursor (a trackpad pinch arrives as ctrl+wheel in Chrome and
+    // Firefox). deltaMode: 0 pixels, 1 lines, 2 pages.
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+    const speed = e.ctrlKey ? 0.01 : 0.002; // pinch deltas are small, wheel deltas large
+    zoomAt(Math.exp(-Math.max(-300, Math.min(300, dy)) * speed), e.clientX - r.left, e.clientY - r.top);
   },
   { passive: false },
 );
+
+// Safari reports a trackpad pinch as gesture events, not ctrl+wheel; without these the whole
+// page zooms instead of the photo.
+let gestureScale = 1;
+canvas.addEventListener("gesturestart", (e) => {
+  e.preventDefault();
+  gestureScale = 1;
+});
+canvas.addEventListener("gesturechange", (e) => {
+  e.preventDefault();
+  const g = /** @type {any} */ (e);
+  const r = canvas.getBoundingClientRect();
+  zoomAt(g.scale / gestureScale, g.clientX - r.left, g.clientY - r.top);
+  gestureScale = g.scale;
+});
+canvas.addEventListener("gestureend", (e) => e.preventDefault());
 
 function draw() {
   const v = state.view;
@@ -480,6 +492,9 @@ canvas.addEventListener("mousedown", (e) => {
     return;
   }
   select(null);
+  // Dragging empty space moves the photo around (when zoomed in).
+  state.drag = { kind: "pan", x: e.clientX, y: e.clientY, ox: state.view.ox, oy: state.view.oy };
+  canvas.classList.add("panning");
 });
 
 window.addEventListener("mousemove", (e) => {
@@ -608,6 +623,7 @@ async function detectScreen() {
 }
 
 function afterScreenSet() {
+  if (state.zoomToScreen) zoomToScreen();
   if (/** @type {HTMLInputElement} */ ($("#auto-tiles")).checked) findTiles();
 }
 
@@ -981,8 +997,8 @@ async function init() {
     const key = e.key.toLowerCase();
     const v = state.view;
     if (key === "z") {
-      state.zoomToScreen = zoomToScreen();
-      if (!state.zoomToScreen) status("Set the screen first (Q or D), then Z zooms to it", "error");
+      state.zoomToScreen = true; // also for the next photos, until 0
+      if (!zoomToScreen()) status("Will zoom to the screen once it's set (Q, D, or the suggestion)");
       return;
     }
     if (key === "0") return fitPhoto();

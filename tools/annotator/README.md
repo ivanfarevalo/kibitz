@@ -35,10 +35,11 @@ just annotate      # imports lab/data/inbox, opens http://127.0.0.1:8010
    the photo itself shows what it is: see the labelling rule in `lab/README.md`. Each title shows its year, type, IMDb rating, votes and a link to imdb.com.
    **Suggest from OCR** pre-draws a box for every confident title in the whole photo, which you
    then stretch to cover the tile.
-5. **Zoom** to read small text: pinch or <kbd>Ctrl/Cmd</kbd>+scroll zooms around the cursor
-   (the full-resolution photo, not a blown-up preview); two-finger scroll or <kbd>Space</kbd>+drag
-   pans. <kbd>Z</kbd> zooms to the screen and stays on for the following photos (they share the
-   spot); <kbd>0</kbd> shows the whole photo again; <kbd>+</kbd>/<kbd>−</kbd> step.
+5. **Zoom** to read small text: the mouse wheel or a pinch zooms around the cursor (the
+   full-resolution photo, not a blown-up preview, and in Safari too); drag an empty part of the
+   photo, or hold <kbd>Space</kbd> and drag, to move around. <kbd>Z</kbd> zooms to the screen and
+   stays on for the following photos (they share the spot); <kbd>0</kbd> shows the whole photo
+   again; <kbd>+</kbd>/<kbd>−</kbd> step.
 6. **Undo:** <kbd>Ctrl/Cmd</kbd>+<kbd>Z</kbd> (or **↶ Undo**) steps back through this photo's
    edits (boxes, titles, screen corners, partial, service, notes); <kbd>Ctrl/Cmd</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>
    redoes. In a text box it's the box's own text undo.

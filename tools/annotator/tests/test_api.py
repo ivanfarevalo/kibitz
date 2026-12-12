@@ -201,3 +201,12 @@ def test_detect_screen_tracks_from_the_prior_photo(client: TestClient, screens: 
     # A prior image that isn't one of the photos is refused, like any unknown name.
     body["prior_image"] = "../secret.jpg"
     assert client.post("/api/images/room/b.jpg/detect-screen", json=body).status_code == 404
+
+
+def test_ui_files_are_never_served_stale(client: TestClient) -> None:
+    # The UI changes while you label: the browser must re-check app.js on every load.
+    for path in ("/", "/app.js", "/styles.css"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-cache"
+    assert "cache-control" not in client.get("/api/images").headers
