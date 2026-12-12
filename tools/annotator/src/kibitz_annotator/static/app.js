@@ -4,7 +4,7 @@
 
 /** @typedef {{x: number, y: number, w: number, h: number}} Box */
 /** @typedef {{imdb_id: string, title: string, year: number|null, type: string, rating: number, votes: number, similarity: number, confident: boolean, source_text: string, imdb_url: string, box?: Box|null}} Suggestion */
-/** @typedef {{id: number, box: Box|null, imdb_id: string|null, title: string|null, meta: any, ocr: {lines: string[], suggestions: Suggestion[]}|null, ocrLoading: boolean, results: Suggestion[], query?: string}} Item */
+/** @typedef {{id: number, box: Box|null, imdb_id: string|null, title: string|null, meta: any, ocr: {lines: string[], suggestions: Suggestion[]}|null, ocrLoading: boolean, results: Suggestion[], query?: string, partial?: boolean, note?: string}} Item */
 
 const $ = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (document.querySelector(sel));
 const canvas = /** @type {HTMLCanvasElement} */ ($("#canvas"));
@@ -138,14 +138,15 @@ function draw() {
     const b = item.box;
     const selected = item.id === state.selected;
     ctx.lineWidth = selected ? 3 : 2;
-    ctx.strokeStyle = item.imdb_id ? "#4cc27a" : "#e3a64a";
+    const colour = item.imdb_id ? "#4cc27a" : item.partial ? "#a99be0" : "#e3a64a";
+    ctx.strokeStyle = colour;
     ctx.setLineDash(item.imdb_id ? [] : [6, 4]);
     ctx.strokeRect(b.x * w, b.y * h, b.w * w, b.h * h);
     ctx.setLineDash([]);
-    const text = `${i + 1}${item.title ? ` ${item.title}` : ""}`;
+    const text = `${i + 1}${item.partial ? " ◐" : ""}${item.title ? ` ${item.title}` : ""}`;
     ctx.font = "600 12px system-ui, sans-serif";
     const tw = ctx.measureText(text).width + 8;
-    ctx.fillStyle = item.imdb_id ? "#4cc27a" : "#e3a64a";
+    ctx.fillStyle = colour;
     ctx.fillRect(b.x * w, Math.max(0, b.y * h - 18), tw, 18);
     ctx.fillStyle = "#0b1d1e";
     ctx.fillText(text, b.x * w + 4, Math.max(13, b.y * h - 5));
@@ -416,7 +417,7 @@ async function findTiles() {
   const added = [];
   for (const t of tiles) {
     if (state.items.some((it) => it.box && boxIou(it.box, t.box) >= 0.5)) continue;
-    added.push(addItem(t.box));
+    added.push(addItem(t.box, { partial: !!t.partial }));
   }
   if (added.length) markDirty();
   draw();
@@ -430,6 +431,15 @@ async function findTiles() {
     }
     status(`Found ${tiles.length} tile(s), added ${added.length}; OCR done`);
   }
+}
+
+function togglePartial() {
+  const item = state.items.find((it) => it.id === state.selected);
+  if (!item) return;
+  item.partial = !item.partial;
+  markDirty();
+  draw();
+  renderItems();
 }
 
 // ------------------------------------------------------------------ sidebar
@@ -481,6 +491,16 @@ function renderItem(item, i) {
   const clear = el("button", { textContent: "Clear title", hidden: !item.imdb_id });
   clear.addEventListener("click", (e) => { e.stopPropagation(); unassign(item); });
 
+  const partialInput = /** @type {HTMLInputElement} */ (el("input", { type: "checkbox", checked: !!item.partial }));
+  partialInput.addEventListener("click", (e) => e.stopPropagation());
+  partialInput.addEventListener("change", () => {
+    item.partial = partialInput.checked;
+    markDirty();
+    draw();
+  });
+  const partialBox = el("label", { className: "check", title: "Cut off by the screen's edge (P)" }, [partialInput, " Partly visible"]);
+  partialBox.addEventListener("click", (e) => e.stopPropagation());
+
   const search = /** @type {HTMLInputElement} */ (el("input", { placeholder: "Search IMDb titles…", value: item.query ?? "" }));
   search.dataset.item = String(item.id);
   const results = el("ul", { className: "results", hidden: !item.results.length });
@@ -507,7 +527,7 @@ function renderItem(item, i) {
   const card = el("li", { className: `item${item.imdb_id ? " identified" : ""}${item.id === state.selected ? " selected" : ""}` }, [
     head,
     el("div", { className: "info", textContent: info }),
-    el("div", { className: "row" }, [ocrBtn, clear, el("span", { className: "grow" }), del]),
+    el("div", { className: "row" }, [ocrBtn, clear, el("span", { className: "grow" }), partialBox, del]),
     el("div", { className: "row" }, [search]),
     results,
   ]);
@@ -567,8 +587,8 @@ function toLabel() {
     service: /** @type {HTMLSelectElement} */ ($("#service")).value,
     notes: /** @type {HTMLInputElement} */ ($("#notes")).value,
     screen: state.screen?.length === 4 && !state.screenSuggested ? { corners: state.screen } : null,
-    titles: state.items.filter((it) => it.imdb_id).map((it) => ({ imdb_id: it.imdb_id, title: it.title, box: it.box })),
-    unidentified: state.items.filter((it) => !it.imdb_id && it.box).map((it) => ({ box: it.box, note: "" })),
+    titles: state.items.filter((it) => it.imdb_id).map((it) => ({ imdb_id: it.imdb_id, title: it.title, box: it.box, partial: !!it.partial })),
+    unidentified: state.items.filter((it) => !it.imdb_id && it.box).map((it) => ({ box: it.box, note: it.note ?? "", partial: !!it.partial })),
   };
 }
 
@@ -602,8 +622,8 @@ async function openImage(i) {
   state.screen = label.screen?.corners ?? null;
   state.screenSuggested = false;
   state.screenSource = "";
-  for (const t of label.titles) addItem(t.box ?? null, { imdb_id: t.imdb_id, title: t.title });
-  for (const u of label.unidentified) addItem(u.box);
+  for (const t of label.titles) addItem(t.box ?? null, { imdb_id: t.imdb_id, title: t.title, partial: !!t.partial });
+  for (const u of label.unidentified) addItem(u.box, { note: u.note ?? "", partial: !!u.partial });
   /** @type {HTMLSelectElement} */ ($("#service")).value = state.services.includes(label.service) ? label.service : "other";
   /** @type {HTMLInputElement} */ ($("#notes")).value = label.notes ?? "";
   state.dirty = false;
@@ -717,6 +737,7 @@ async function init() {
     else if (key === "d") detectScreen();
     else if (key === "f") findTiles();
     else if (key === "enter") acceptScreen();
+    else if (key === "p") togglePartial();
     else if ((key === "delete" || key === "backspace") && state.selected != null) removeItem(state.selected);
     else if (key === "arrowleft") openImage(state.index - 1);
     else if (key === "arrowright") openImage(state.index + 1);

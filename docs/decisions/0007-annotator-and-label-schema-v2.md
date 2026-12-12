@@ -46,5 +46,6 @@ stored sideways (EXIF rotation) and carrying GPS location.
   are found inside the flattened screen. Added 2026-12-11: folders (`inbox/netflix/` becomes
   `screens/netflix/`; photo names are paths), and carry-over by feature tracking (SIFT and a
   RANSAC homography on the room around the screen), since outline finding failed on real
-  photos. Next: reverse image search per tile once the
+  photos. A `partial` flag on tiles (cut off by the screen's edge; pre-set by the tile finder),
+  additive, so existing labels read as fully visible. Next: reverse image search per tile once the
   poster-embedding index exists.

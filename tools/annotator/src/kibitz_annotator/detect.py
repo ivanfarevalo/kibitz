@@ -35,6 +35,7 @@ Points = NDArray[np.float32]
 
 WORK_EDGE = 1280  # detection runs on a downscaled copy
 FLAT_WIDTH = 1280  # width of the flattened screen
+EDGE_MARGIN = 0.02  # a tile this close to the screen's edge is taken to be cut off by it
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +48,7 @@ class ScreenGuess:
 class TileGuess:
     box: Box
     score: float  # rectangularity, 0-1
+    partial: bool = False  # touches the screen's edge, so probably cut off
 
 
 def decode(image: bytes) -> MatLike:
@@ -257,8 +259,11 @@ def detect_tiles(image: bytes, screen: Quad) -> list[TileGuess]:
     h, w = img.shape[:2]
     quad_px = order_corners(np.array(screen, dtype=np.float32) * np.array([w, h], np.float32))
     flat, back = _flatten(img, quad_px)
+    fh, fw = flat.shape[:2]
+    mx, my = EDGE_MARGIN * fw, EDGE_MARGIN * fh
     tiles: list[TileGuess] = []
     for x, y, bw, bh, score in _select(_rect_candidates(cv2.cvtColor(flat, cv2.COLOR_BGR2GRAY))):
+        partial = x <= mx or y <= my or x + bw >= fw - mx or y + bh >= fh - my
         corners = np.array([[[x, y], [x + bw, y], [x + bw, y + bh], [x, y + bh]]], np.float32)
         photo = cv2.perspectiveTransform(corners, back)[0]
         left, top = np.clip(photo.min(axis=0) / [w, h], 0.0, 1.0)
@@ -271,7 +276,7 @@ def detect_tiles(image: bytes, screen: Quad) -> list[TileGuess]:
             w=round(float(right - left), 4),
             h=round(float(bottom - top), 4),
         )
-        tiles.append(TileGuess(box=box, score=round(float(score), 3)))
+        tiles.append(TileGuess(box=box, score=round(float(score), 3), partial=bool(partial)))
     return reading_order(tiles)
 
 
