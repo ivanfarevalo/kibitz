@@ -159,7 +159,9 @@ def create_app(config: Config) -> FastAPI:
     @app.post("/api/images/{name:path}/detect-tiles")
     def find_tiles(name: str, request: TilesRequest) -> dict[str, Any]:
         tiles = detect_tiles(image_path(name).read_bytes(), request.screen.corners)
-        return {"tiles": [{"box": asdict(t.box), "score": t.score} for t in tiles]}
+        return {
+            "tiles": [{"box": asdict(t.box), "score": t.score, "partial": t.partial} for t in tiles]
+        }
 
     @app.get("/api/search")
     def search(q: Annotated[str, Query(min_length=1, max_length=200)]) -> list[dict[str, Any]]:
