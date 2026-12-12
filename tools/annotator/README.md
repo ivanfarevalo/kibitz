@@ -35,7 +35,11 @@ just annotate      # imports lab/data/inbox, opens http://127.0.0.1:8010
    the photo itself shows what it is: see the labelling rule in `lab/README.md`. Each title shows its year, type, IMDb rating, votes and a link to imdb.com.
    **Suggest from OCR** pre-draws a box for every confident title in the whole photo, which you
    then stretch to cover the tile.
-5. **Save:** <kbd>Ctrl/Cmd</kbd>+<kbd>S</kbd>. Moving to another photo (<kbd>←</kbd>
+5. **Zoom** to read small text: pinch or <kbd>Ctrl/Cmd</kbd>+scroll zooms around the cursor
+   (the full-resolution photo, not a blown-up preview); two-finger scroll or <kbd>Space</kbd>+drag
+   pans. <kbd>Z</kbd> zooms to the screen and stays on for the following photos (they share the
+   spot); <kbd>0</kbd> shows the whole photo again; <kbd>+</kbd>/<kbd>−</kbd> step.
+6. **Save:** <kbd>Ctrl/Cmd</kbd>+<kbd>S</kbd>. Moving to another photo (<kbd>←</kbd>
    <kbd>→</kbd>) saves automatically. <kbd>V</kbd> selects, moves and resizes;
    <kbd>Delete</kbd> removes the selected box. Open a specific photo with `/?image=NAME`.
 

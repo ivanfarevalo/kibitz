@@ -25,7 +25,10 @@ const state = {
   mode: "select",
   dirty: false,
   /** @type {any} */ drag: null,
-  view: { scale: 1, w: 0, h: 0 },
+  // cw, ch: canvas size; w, h: the photo fitted at zoom 1; ox, oy: where the photo's top-left is.
+  view: { cw: 0, ch: 0, w: 0, h: 0, zoom: 1, ox: 0, oy: 0 },
+  zoomToScreen: false, // after Z, each photo opens zoomed to its screen (photos share the spot)
+  spaceDown: false,
   nextId: 1,
   /** @type {string[]} */ services: [],
 };
@@ -71,7 +74,11 @@ const round = (v) => Math.round(v * 10000) / 10000;
 /** @param {MouseEvent} e */
 function toFrac(e) {
   const r = canvas.getBoundingClientRect();
-  return { x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height) };
+  const v = state.view;
+  return {
+    x: clamp((e.clientX - r.left - v.ox) / (v.w * v.zoom)),
+    y: clamp((e.clientY - r.top - v.oy) / (v.h * v.zoom)),
+  };
 }
 
 /** Order 4 points as top-left, top-right, bottom-right, bottom-left. @param {[number, number][]} pts */
@@ -87,7 +94,8 @@ const inside = (p, b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= 
 
 /** Distance in screen pixels between two fractional points. */
 function pxDist(/** @type {number} */ ax, /** @type {number} */ ay, /** @type {number} */ bx, /** @type {number} */ by) {
-  return Math.hypot((ax - bx) * state.view.w, (ay - by) * state.view.h);
+  const v = state.view;
+  return Math.hypot((ax - bx) * v.w * v.zoom, (ay - by) * v.h * v.zoom);
 }
 
 /** @param {Box} b @returns {[number, number][]} */
@@ -98,25 +106,110 @@ const corners = (b) => [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b
 function layout() {
   if (!state.img) return;
   const stage = $("#stage");
-  const sw = stage.clientWidth - 20;
-  const sh = stage.clientHeight - 20;
-  const scale = Math.min(sw / state.img.naturalWidth, sh / state.img.naturalHeight);
-  const w = Math.floor(state.img.naturalWidth * scale);
-  const h = Math.floor(state.img.naturalHeight * scale);
+  const cw = stage.clientWidth - 20;
+  const ch = stage.clientHeight - 20;
+  const scale = Math.min(cw / state.img.naturalWidth, ch / state.img.naturalHeight);
   const dpr = window.devicePixelRatio || 1;
-  canvas.style.width = `${w}px`;
-  canvas.style.height = `${h}px`;
-  canvas.width = Math.floor(w * dpr);
-  canvas.height = Math.floor(h * dpr);
+  canvas.style.width = `${cw}px`;
+  canvas.style.height = `${ch}px`;
+  canvas.width = Math.floor(cw * dpr);
+  canvas.height = Math.floor(ch * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  state.view = { scale, w, h };
+  const w = state.img.naturalWidth * scale;
+  const h = state.img.naturalHeight * scale;
+  state.view = { cw, ch, w, h, zoom: 1, ox: (cw - w) / 2, oy: (ch - h) / 2 };
+  showZoom();
+  if (!(state.zoomToScreen && zoomToScreen())) draw();
+}
+
+// ------------------------------------------------------------------ zoom and pan
+
+const MAX_ZOOM = 24;
+
+/** Keep the photo on the canvas: centred when smaller, edges never pulled inside when larger. */
+function clampView() {
+  const v = state.view;
+  const w = v.w * v.zoom;
+  const h = v.h * v.zoom;
+  v.ox = w <= v.cw ? (v.cw - w) / 2 : Math.min(0, Math.max(v.cw - w, v.ox));
+  v.oy = h <= v.ch ? (v.ch - h) / 2 : Math.min(0, Math.max(v.ch - h, v.oy));
+}
+
+/** Zoom by `factor`, keeping the canvas point (cx, cy) fixed. */
+function zoomAt(/** @type {number} */ factor, /** @type {number} */ cx, /** @type {number} */ cy) {
+  const v = state.view;
+  const zoom = Math.min(MAX_ZOOM, Math.max(1, v.zoom * factor));
+  const k = zoom / v.zoom;
+  v.ox = cx - (cx - v.ox) * k;
+  v.oy = cy - (cy - v.oy) * k;
+  v.zoom = zoom;
+  clampView();
+  showZoom();
   draw();
 }
 
+/** Fill the canvas with the screen (plus a margin). False if there's no screen yet. */
+function zoomToScreen() {
+  if (!state.img || state.screen?.length !== 4) return false;
+  const v = state.view;
+  const xs = state.screen.map(([x]) => x);
+  const ys = state.screen.map(([, y]) => y);
+  const pad = 0.06;
+  const bw = (Math.max(...xs) - Math.min(...xs)) * (1 + 2 * pad);
+  const bh = (Math.max(...ys) - Math.min(...ys)) * (1 + 2 * pad);
+  const cx = (Math.max(...xs) + Math.min(...xs)) / 2;
+  const cy = (Math.max(...ys) + Math.min(...ys)) / 2;
+  v.zoom = Math.min(MAX_ZOOM, Math.max(1, Math.min(v.cw / (bw * v.w), v.ch / (bh * v.h))));
+  v.ox = v.cw / 2 - cx * v.w * v.zoom;
+  v.oy = v.ch / 2 - cy * v.h * v.zoom;
+  clampView();
+  showZoom();
+  draw();
+  return true;
+}
+
+function fitPhoto() {
+  state.zoomToScreen = false;
+  const v = state.view;
+  v.zoom = 1;
+  clampView();
+  showZoom();
+  draw();
+}
+
+function showZoom() {
+  $("#zoom").textContent = state.img ? `${Math.round(state.view.zoom * 100)}%` : "";
+}
+
+canvas.addEventListener(
+  "wheel",
+  (e) => {
+    if (!state.img) return;
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    if (e.ctrlKey || e.metaKey) {
+      // Trackpad pinch arrives as ctrl+wheel; a mouse wheel zooms with Ctrl/Cmd held.
+      zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
+    } else {
+      state.view.ox -= e.deltaX;
+      state.view.oy -= e.deltaY;
+      clampView();
+      draw();
+    }
+  },
+  { passive: false },
+);
+
 function draw() {
-  const { w, h } = state.view;
-  ctx.clearRect(0, 0, w, h);
+  const v = state.view;
+  ctx.clearRect(0, 0, v.cw, v.ch);
   if (!state.img) return;
+  ctx.save();
+  ctx.translate(v.ox, v.oy);
+  // Everything below draws in photo space at the current zoom; text and handles keep their size.
+  const w = v.w * v.zoom;
+  const h = v.h * v.zoom;
+  ctx.imageSmoothingQuality = "high";
   ctx.drawImage(state.img, 0, 0, w, h);
 
   if (state.screen?.length) {
@@ -161,6 +254,7 @@ function draw() {
     ctx.strokeRect(b.x * w, b.y * h, b.w * w, b.h * h);
     ctx.setLineDash([]);
   }
+  ctx.restore();
 }
 
 /** @param {number} x @param {number} y @param {string} color */
@@ -244,6 +338,12 @@ async function runOcr(item) {
 
 canvas.addEventListener("mousedown", (e) => {
   if (!state.img) return;
+  if (state.spaceDown || e.button === 1) {
+    e.preventDefault();
+    state.drag = { kind: "pan", x: e.clientX, y: e.clientY, ox: state.view.ox, oy: state.view.oy };
+    canvas.classList.add("panning");
+    return;
+  }
   const p = toFrac(e);
   if (state.mode === "tile") {
     state.drag = { kind: "new", start: p, cur: p };
@@ -291,6 +391,13 @@ canvas.addEventListener("mousedown", (e) => {
 window.addEventListener("mousemove", (e) => {
   const d = state.drag;
   if (!d) return;
+  if (d.kind === "pan") {
+    state.view.ox = d.ox + e.clientX - d.x;
+    state.view.oy = d.oy + e.clientY - d.y;
+    clampView();
+    draw();
+    return;
+  }
   const p = toFrac(e);
   if (d.kind === "new") d.cur = p;
   else if (d.kind === "screen-corner" && state.screen) state.screen[d.i] = [round(p.x), round(p.y)];
@@ -317,6 +424,10 @@ window.addEventListener("mouseup", () => {
   const d = state.drag;
   state.drag = null;
   if (!d) return;
+  if (d.kind === "pan") {
+    canvas.classList.remove("panning");
+    return;
+  }
   if (d.kind === "new") {
     const box = normBox({ x: d.start.x, y: d.start.y, w: d.cur.x - d.start.x, h: d.cur.y - d.start.y });
     if (box.w > MIN_BOX && box.h > MIN_BOX) {
@@ -368,7 +479,7 @@ async function suggestScreen(name) {
   }
   state.screenSuggested = true;
   renderMeta();
-  draw();
+  if (!(state.zoomToScreen && zoomToScreen())) draw();
   status(`Screen suggested from ${state.screenSource}: Enter to accept, or drag a corner`);
 }
 
@@ -728,9 +839,29 @@ async function init() {
       save();
       return;
     }
-    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+    // Shortcuts pause only while typing: in a text box or a drop-down, not on a checkbox.
+    const t = e.target;
+    const typing =
+      (t instanceof HTMLInputElement && !["checkbox", "radio", "button"].includes(t.type)) ||
+      t instanceof HTMLSelectElement ||
+      t instanceof HTMLTextAreaElement;
     if (typing) return;
+    if (e.key === " ") {
+      e.preventDefault(); // hold Space and drag to pan
+      state.spaceDown = true;
+      canvas.classList.add("pan");
+      return;
+    }
     const key = e.key.toLowerCase();
+    const v = state.view;
+    if (key === "z") {
+      state.zoomToScreen = zoomToScreen();
+      if (!state.zoomToScreen) status("Set the screen first (Q or D), then Z zooms to it", "error");
+      return;
+    }
+    if (key === "0") return fitPhoto();
+    if (key === "=" || key === "+") return zoomAt(1.4, v.cw / 2, v.ch / 2);
+    if (key === "-") return zoomAt(1 / 1.4, v.cw / 2, v.ch / 2);
     if (key === "v" || key === "escape") setMode("select");
     else if (key === "b") setMode("tile");
     else if (key === "q") setMode("screen");
@@ -741,6 +872,12 @@ async function init() {
     else if ((key === "delete" || key === "backspace") && state.selected != null) removeItem(state.selected);
     else if (key === "arrowleft") openImage(state.index - 1);
     else if (key === "arrowright") openImage(state.index + 1);
+  });
+  window.addEventListener("keyup", (e) => {
+    if (e.key === " ") {
+      state.spaceDown = false;
+      canvas.classList.remove("pan");
+    }
   });
   window.addEventListener("resize", layout);
   window.addEventListener("beforeunload", (e) => {
