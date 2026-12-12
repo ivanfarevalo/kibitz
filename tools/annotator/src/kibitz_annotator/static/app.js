@@ -9,7 +9,7 @@
 // outline in the photo.
 
 /** @typedef {{x: number, y: number, w: number, h: number}} Box */
-/** @typedef {{imdb_id: string, title: string, year: number|null, type: string, rating: number, votes: number, similarity: number, confident: boolean, source_text: string, imdb_url: string, box?: Box|null}} Suggestion */
+/** @typedef {{imdb_id: string, title: string, year: number|null, type: string, rating: number, votes: number, similarity: number, confident: boolean, source_text: string, imdb_url: string, box?: Box|null, notInIndex?: boolean}} Suggestion */
 /** @typedef {{id: number, box: Box|null, imdb_id: string|null, title: string|null, meta: any, ocr: {lines: string[], suggestions: Suggestion[]}|null, ocrLoading: boolean, results: Suggestion[], query?: string, partial?: boolean, note?: string, sbox?: Box|null}} Item */
 
 const $ = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (document.querySelector(sel));
@@ -466,7 +466,8 @@ function record() {
   const snap = snapshot();
   if (snap === undoLog.snaps[undoLog.at]) return;
   // Typing in Notes is one step, not one per keystroke.
-  const typingNotes = document.activeElement === $("#notes");
+  const active = document.activeElement;
+  const typingNotes = active === $("#notes") || (active instanceof HTMLInputElement && !!active.dataset.item);
   const now = Date.now();
   if (typingNotes && undoLog.at > 0 && now - undoLog.lastNotesEdit < 1500) undoLog.snaps[undoLog.at] = snap;
   else {
@@ -544,11 +545,32 @@ function select(id) {
   renderItems();
 }
 
+/** An IMDb title ID in text: a bare tt… ID or an imdb.com link. @param {string} text */
+function imdbIdIn(text) {
+  return /(?:^|imdb\.com\/(?:[a-z-]+\/)?title\/)(tt\d{7,9})(?:\b|\/|$)/i.exec(text.trim())?.[1]?.toLowerCase() ?? null;
+}
+
+/** The index's entry for an ID, or a stand-in for a title our index doesn't have.
+ * @param {string} id @param {string} name the name typed for the tile, if any */
+async function titleById(id, name) {
+  try {
+    const t = await api(`/api/titles/${enc(id)}`);
+    return /** @type {Suggestion} */ ({ ...t, similarity: 100, confident: false, source_text: id });
+  } catch {
+    return /** @type {any} */ ({
+      imdb_id: id, title: name || id, year: null, type: "?", rating: 0, votes: 0, similarity: 0,
+      confident: false, source_text: id, imdb_url: `https://www.imdb.com/title/${id}/`, notInIndex: true,
+    });
+  }
+}
+
 /** @param {Item} item @param {Suggestion} s */
 function assign(item, s) {
   item.imdb_id = s.imdb_id;
   item.title = s.title;
-  item.meta = { year: s.year, type: s.type, rating: s.rating, votes: s.votes, imdb_url: s.imdb_url };
+  item.meta = /** @type {any} */ (s).notInIndex
+    ? { notInIndex: true, imdb_url: s.imdb_url }
+    : { year: s.year, type: s.type, rating: s.rating, votes: s.votes, imdb_url: s.imdb_url };
   item.results = [];
   markDirty();
   draw();
@@ -900,7 +922,10 @@ function renderMeta() {
 /** One search result row; shows the alias when that's what matched. @param {Item} item @param {Suggestion} s */
 function resultRow(item, s) {
   const alias = s.matched_name && s.matched_name !== s.title.toLowerCase() ? ` · as "${s.matched_name}"` : "";
-  const li = el("li", { textContent: `${s.title} (${s.year ?? "?"}) · ${s.type} · IMDb ${s.rating}${alias}` });
+  const text = s.notInIndex
+    ? `${s.title} · ${s.imdb_id} · not in our index: use it anyway`
+    : `${s.title} (${s.year ?? "?"}) · ${s.type} · IMDb ${s.rating}${alias}`;
+  const li = el("li", { textContent: text });
   li.addEventListener("click", () => assign(item, s));
   return li;
 }
@@ -908,9 +933,12 @@ function resultRow(item, s) {
 /** @param {Item} item @param {number} i */
 function renderItem(item, i) {
   const fmtVotes = (/** @type {number} */ v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v));
-  const info = item.meta
-    ? `${item.meta.year ?? "?"} · ${item.meta.type} · IMDb ${item.meta.rating} (${fmtVotes(item.meta.votes)})`
-    : item.box ? "Unidentified tile" : "No box (draw one with B)";
+  const info = item.meta?.notInIndex
+    ? "Not in our title index (saved with its IMDb ID)"
+    : item.meta
+      ? `${item.meta.year ?? "?"} · ${item.meta.type} · IMDb ${item.meta.rating} (${fmtVotes(item.meta.votes)})`
+      : !item.box ? "No box (draw one with B)"
+        : item.note ? `Unidentified tile · note: "${item.note}"` : "Unidentified tile";
   const head = el("div", { className: "head" }, [
     el("span", { className: "num", textContent: `#${i + 1}` }),
     el("span", { className: "name", textContent: item.title ?? "Unidentified" }),
@@ -934,7 +962,11 @@ function renderItem(item, i) {
   const partialBox = el("label", { className: "check", title: "Cut off by the screen's edge (P)" }, [partialInput, " Partly visible"]);
   partialBox.addEventListener("click", (e) => e.stopPropagation());
 
-  const search = /** @type {HTMLInputElement} */ (el("input", { placeholder: "Search IMDb titles…", value: item.query ?? "" }));
+  const search = /** @type {HTMLInputElement} */ (el("input", {
+    placeholder: "Search IMDb titles, or paste its IMDb link…",
+    title: "Not found? Paste the title's imdb.com link or tt… ID. Whatever you type is kept as the tile's note.",
+    value: item.query ?? "",
+  }));
   search.dataset.item = String(item.id);
   const results = el("ul", { className: "results", hidden: !item.results.length });
   item.results.forEach((s) => {
@@ -944,9 +976,21 @@ function renderItem(item, i) {
   search.addEventListener("input", () => {
     item.query = search.value; // kept across redraws
     clearTimeout(timer);
+    // A pasted link or ID: drop the name search's results at once, so a quick click can't pick one.
+    if (imdbIdIn(search.value) && item.results.length) {
+      item.results = [];
+      results.replaceChildren();
+      results.hidden = true;
+    }
     timer = window.setTimeout(async () => {
       const q = search.value.trim();
-      const found = q ? await api(`/api/search?q=${enc(q)}`) : [];
+      const id = imdbIdIn(q);
+      // A tile with no title keeps what you typed (the name, when our index doesn't have it).
+      if (!item.imdb_id && !id && q !== (item.note ?? "")) {
+        item.note = q;
+        markDirty();
+      }
+      const found = id ? [await titleById(id, item.note || "")] : q ? await api(`/api/search?q=${enc(q)}`) : [];
       if ((item.query ?? "").trim() !== q) return; // typed on since: a newer search is coming
       item.results = found;
       renderItems(); // this card may have been redrawn meanwhile; focus and caret are kept
@@ -1070,7 +1114,7 @@ async function openImage(i) {
   state.screenSuggested = false;
   state.screenSource = "";
   for (const t of label.titles) addItem(t.box ?? null, { imdb_id: t.imdb_id, title: t.title, partial: !!t.partial, sbox: t.screen_box ?? null });
-  for (const u of label.unidentified) addItem(u.box, { note: u.note ?? "", partial: !!u.partial, sbox: u.screen_box ?? null });
+  for (const u of label.unidentified) addItem(u.box, { note: u.note ?? "", query: u.note ?? "", partial: !!u.partial, sbox: u.screen_box ?? null });
   /** @type {HTMLSelectElement} */ ($("#service")).value = state.services.includes(label.service) ? label.service : "other";
   /** @type {HTMLInputElement} */ ($("#notes")).value = label.notes ?? "";
   state.dirty = false;
@@ -1098,7 +1142,11 @@ async function openImage(i) {
     api(`/api/titles/${enc(/** @type {string} */ (item.imdb_id))}`).then((t) => {
       item.meta = { year: t.year, type: t.type, rating: t.rating, votes: t.votes, imdb_url: t.imdb_url };
       renderItems();
-    }).catch(() => {});
+    }).catch(() => {
+      const id = /** @type {string} */ (item.imdb_id);
+      item.meta = { notInIndex: true, imdb_url: `https://www.imdb.com/title/${id}/` };
+      renderItems();
+    });
   }
 }
 

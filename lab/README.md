@@ -64,7 +64,9 @@ It imports photos (HEIC/JPEG → upright JPEG, metadata and GPS stripped) into
 - **Folders:** photos may sit in a folder per service (`screens/netflix/`); the eval harness
   searches subfolders and names samples by path (`netflix/2026-12-10-001`).
 - **Titles:** a box around every tile you can identify, with its IMDb title. Find tiles proposes
-  the boxes and OCR suggests titles; you confirm or fix.
+  the boxes and OCR suggests titles; you confirm or fix. Titles missing from our index still get
+  their real IMDb ID (paste the imdb.com link): the harness then counts them as misses, which is
+  the truth about what the product can show.
 - **Unidentified:** tiles you can see but can't name. Keep them, don't delete them: they still
   count as tiles for tuning the tile finder, and if a recognizer names one, the wrong-match list
   in its report shows it for review.

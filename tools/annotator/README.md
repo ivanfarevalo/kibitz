@@ -36,7 +36,10 @@ just annotate      # imports lab/data/inbox, opens http://127.0.0.1:8010
    the flattened screen. Add missed tiles with <kbd>B</kbd> (drag a box). New boxes take the top
    OCR suggestion automatically when the product's own lookup is confident.
 4. **Fix or confirm:** pick an OCR suggestion, search IMDb titles by name, or leave a tile
-   unidentified (keep its box). **Partly visible** (<kbd>P</kbd>) marks a tile cut off by the
+   unidentified (keep its box). A title our index lacks (new releases with few votes, under 500
+   votes, TV specials): paste its imdb.com link or `tt…` ID into the search box and pick it; it's
+   saved with that ID and the name you typed. Whatever you type for an untitled tile is kept as
+   its `note`. **Partly visible** (<kbd>P</kbd>) marks a tile cut off by the
    screen's edge; tiles found touching the edge start marked (violet, ◐). Label a title only if
    the photo itself shows what it is: see the labelling rule in `lab/README.md`. Each title shows its year, type, IMDb rating, votes and a link to imdb.com.
    **Suggest from OCR** pre-draws a box for every confident title in the whole photo, which you
