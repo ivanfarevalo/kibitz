@@ -269,6 +269,20 @@ function markDirty() {
   state.dirty = true;
   status("Unsaved changes", "dirty");
   record();
+  scheduleSave();
+}
+
+// Autosave: a second after the last edit, so a refresh or a server restart loses nothing. While
+// the server is unreachable (restarting), keep retrying until the save goes through.
+const AUTOSAVE_MS = 1000;
+const RETRY_MS = 3000;
+let autosaveTimer = 0;
+
+function scheduleSave(delay = AUTOSAVE_MS) {
+  clearTimeout(autosaveTimer);
+  autosaveTimer = window.setTimeout(() => {
+    if (state.dirty) save();
+  }, delay);
 }
 
 // ------------------------------------------------------------------ undo / redo
@@ -337,6 +351,7 @@ function travel(step) {
   /** @type {HTMLSelectElement} */ ($("#service")).value = s.service;
   /** @type {HTMLInputElement} */ ($("#notes")).value = s.notes;
   state.dirty = true;
+  scheduleSave();
   status(step < 0 ? "Undone" : "Redone", "dirty");
   showHistory();
   renderMeta();
@@ -809,13 +824,16 @@ async function saveNow() {
     renderImageList();
     status(`Saved ${name}`);
   } catch (err) {
-    status(`Save failed: ${err}`, "error");
+    const why = err instanceof TypeError ? "server unreachable, restarting?" : String(err);
+    status(`Not saved yet (${why}): retrying…`, "error");
+    if (current() === name) scheduleSave(RETRY_MS);
   }
 }
 
 /** @param {number} i */
 async function openImage(i) {
   if (i < 0 || i >= state.images.length) return;
+  clearTimeout(autosaveTimer); // saved right here instead
   if (state.dirty) await save();
   state.index = i;
   const name = current();
@@ -831,6 +849,10 @@ async function openImage(i) {
   /** @type {HTMLInputElement} */ ($("#notes")).value = label.notes ?? "";
   state.dirty = false;
   resetHistory();
+
+  // A refresh or a fresh tab reopens this photo, not the first unlabelled one.
+  history.replaceState(null, "", `?image=${enc(name)}`);
+  localStorage.setItem(LAST_PHOTO_KEY, name);
 
   const img = new Image();
   img.src = `/api/images/${enc(name)}/file`;
@@ -873,6 +895,8 @@ function renderImageList() {
   $("#position").textContent = state.images.length ? `${state.index + 1} / ${state.images.length}` : "";
 }
 
+const LAST_PHOTO_KEY = "kibitz-annotator:last-photo";
+
 async function loadImages(preferName = "") {
   state.images = await api("/api/images");
   if (!state.images.length) {
@@ -881,7 +905,8 @@ async function loadImages(preferName = "") {
     renderMeta();
     return;
   }
-  const preferred = state.images.findIndex((im) => im.name === preferName);
+  const wanted = preferName || localStorage.getItem(LAST_PHOTO_KEY) || "";
+  const preferred = state.images.findIndex((im) => im.name === wanted);
   const firstUnlabelled = state.images.findIndex((im) => !im.labelled);
   await openImage(preferred >= 0 ? preferred : Math.max(0, firstUnlabelled));
 }
