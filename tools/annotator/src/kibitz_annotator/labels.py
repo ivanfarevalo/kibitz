@@ -22,6 +22,9 @@ training a tile detector without counting in title precision/recall.
 """
 
 import json
+import os
+import tempfile
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -86,13 +89,33 @@ def load_label(image: Path) -> Label:
     return Label.model_validate(json.loads(path.read_text(encoding="utf-8")))
 
 
+_locks: dict[Path, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+def _lock_for(path: Path) -> threading.Lock:
+    with _locks_guard:
+        return _locks.setdefault(path, threading.Lock())
+
+
 def save_label(image: Path, label: Label) -> Label:
-    """Write atomically (temp file + rename), stamping updated_at."""
+    """Write atomically (temp file + rename), stamping updated_at.
+
+    Two saves of the same photo can arrive together (the save on changing photo, and Cmd+S), and
+    the server handles requests in parallel threads: each write gets its own temp file, and
+    writes to one label take turns, so the last one to arrive wins and none fails."""
     stamped = label.model_copy(
         update={"updated_at": datetime.now(UTC).isoformat(timespec="seconds")}
     )
     path = label_path(image)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(stamped.model_dump_json(indent=2, exclude_none=True) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    text = stamped.model_dump_json(indent=2, exclude_none=True) + "\n"
+    with _lock_for(path):
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(text)
+            Path(tmp).replace(path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
     return stamped
