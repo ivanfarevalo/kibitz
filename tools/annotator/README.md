@@ -44,7 +44,8 @@ just annotate      # imports lab/data/inbox, opens http://127.0.0.1:8010
    the photo itself shows what it is: see the labelling rule in `lab/README.md`. Each title shows its year, type, IMDb rating, votes and a link to imdb.com.
    **Suggest from OCR** pre-draws a box for every confident title in the whole photo, which you
    then stretch to cover the tile.
-5. **Zoom** to read small text: the mouse wheel or a pinch zooms around the cursor (the
+5. **Zoom** to read small text: the mouse wheel over the photo, or a pinch anywhere on the page,
+   zooms around the cursor (the
    full-resolution photo, not a blown-up preview, and in Safari too); drag an empty part of the
    photo, or hold <kbd>Space</kbd> and drag, to move around. <kbd>Z</kbd> zooms to the screen and
    stays on for the following photos (they share the spot); <kbd>0</kbd> shows the whole photo

@@ -308,36 +308,52 @@ function showZoom() {
   $("#zoom").textContent = state.img ? `${Math.round(state.view.zoom * 100)}%` : "";
 }
 
-canvas.addEventListener(
+/** Zoom at the cursor, or at the middle of the canvas when the cursor is elsewhere on the page. */
+function zoomAtPointer(/** @type {number} */ factor, /** @type {{clientX: number, clientY: number}} */ e) {
+  if (!state.img) return;
+  const r = canvas.getBoundingClientRect();
+  const over = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  zoomAt(factor, over ? e.clientX - r.left : r.width / 2, over ? e.clientY - r.top : r.height / 2);
+}
+
+/** The browser has pinch-zoomed the page itself: pinching out has to reach it to undo that. */
+const pageZoomed = () => (window.visualViewport?.scale ?? 1) > 1.01;
+
+// The wheel zooms over the canvas. A pinch zooms the photo wherever the cursor is: anywhere the
+// page doesn't handle it, the browser zooms the whole page instead. Chrome and Firefox report a
+// trackpad pinch as ctrl+wheel. deltaMode: 0 pixels, 1 lines, 2 pages.
+window.addEventListener(
   "wheel",
   (e) => {
-    if (!state.img) return;
+    if (!e.ctrlKey && e.target !== canvas) return; // scrolling the sidebar
+    if (e.ctrlKey && e.deltaY > 0 && pageZoomed()) return;
     e.preventDefault();
-    const r = canvas.getBoundingClientRect();
-    // The wheel zooms around the cursor (a trackpad pinch arrives as ctrl+wheel in Chrome and
-    // Firefox). deltaMode: 0 pixels, 1 lines, 2 pages.
     const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
     const speed = e.ctrlKey ? 0.01 : 0.002; // pinch deltas are small, wheel deltas large
-    zoomAt(Math.exp(-Math.max(-300, Math.min(300, dy)) * speed), e.clientX - r.left, e.clientY - r.top);
+    zoomAtPointer(Math.exp(-Math.max(-300, Math.min(300, dy)) * speed), e);
   },
   { passive: false },
 );
 
-// Safari reports a trackpad pinch as gesture events, not ctrl+wheel; without these the whole
-// page zooms instead of the photo.
+// Safari reports a trackpad pinch as gesture events, not ctrl+wheel.
 let gestureScale = 1;
-canvas.addEventListener("gesturestart", (e) => {
+let gestureIsPage = false;
+window.addEventListener("gesturestart", (e) => {
+  gestureIsPage = pageZoomed();
+  if (gestureIsPage) return;
   e.preventDefault();
   gestureScale = 1;
 });
-canvas.addEventListener("gesturechange", (e) => {
+window.addEventListener("gesturechange", (e) => {
+  if (gestureIsPage) return;
   e.preventDefault();
   const g = /** @type {any} */ (e);
-  const r = canvas.getBoundingClientRect();
-  zoomAt(g.scale / gestureScale, g.clientX - r.left, g.clientY - r.top);
+  zoomAtPointer(g.scale / gestureScale, g);
   gestureScale = g.scale;
 });
-canvas.addEventListener("gestureend", (e) => e.preventDefault());
+window.addEventListener("gestureend", (e) => {
+  if (!gestureIsPage) e.preventDefault();
+});
 
 function draw() {
   const v = state.view;
