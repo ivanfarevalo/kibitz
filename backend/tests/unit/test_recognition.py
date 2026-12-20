@@ -71,3 +71,12 @@ def test_region_filter_runs_before_lookup() -> None:
     assert seen == ["Play", "Ozark"]
     assert [t.imdb_id for t in result.titles] == ["tt5071412"]
     assert result.unmatched_text == ()  # filtered text isn't "unmatched"
+
+
+def test_region_hints_reach_the_lookup() -> None:
+    film = make_title("tt3774694", "Love", year=2015, votes=60_000, type_="movie")
+    series = make_title("tt4061080", "Love", year=2016, votes=40_000, type_="tvSeries")
+    lookup = LookupService(FakeTitleIndex([film, series]))
+    regions = [TextRegion("LOVE", 0.9, kind="series")]
+    result = TextLookupRecognizer("fake", FakeTextReader(regions), lookup).recognize(b"img")
+    assert [t.imdb_id for t in result.titles] == ["tt4061080"]

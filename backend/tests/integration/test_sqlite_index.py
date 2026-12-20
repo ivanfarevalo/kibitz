@@ -49,7 +49,7 @@ def test_get(index: SqliteTitleIndex) -> None:
 def test_info(index: SqliteTitleIndex) -> None:
     info = index.info()
     assert info is not None
-    assert info.title_count == 11
+    assert info.title_count == 12
     assert info.schema_version == 1
 
 

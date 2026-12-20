@@ -1,6 +1,6 @@
 # 0005. Title index: SQLite with FTS5 trigram search, titles with 500+ votes
 
-- **Status:** accepted
+- **Status:** accepted; amended by [0009](0009-lookup-hints-and-recent-titles.md) (kind hints, lower floor for recent titles)
 - **Date:** 2026-11-30
 
 ## Context
@@ -39,5 +39,6 @@ votes; measurement showed 96.5k ([experiment](../experiments/2026-11-30-title-in
 - Lookup latency is p50 ~50 ms, p95 ~170 ms: fine for `/lookup`, too slow for a scan with ten
   OCR lines. Follow-ups: drop the most common trigrams via `fts5vocab`, and a match cache.
 - Brand-new releases below 500 votes are missing. Follow-up: a lower threshold for titles from
-  the last year or two, measured with the same eval.
+  the last year or two, measured with the same eval. **Done in ADR 0009:** 100 votes for titles
+  that started this year or last.
 - Roman numerals vs digits ("Part 2" vs "Part II") are not normalised yet: the one known miss.

@@ -29,7 +29,8 @@ Find out what actually works for recognising titles, with numbers. See [lab/READ
 - [ ] Labelled dataset: 30+ TV photos and a few short clips across Netflix, Prime, Disney+, Max
 - [x] Title index: IMDb datasets → SQLite/FTS5 trigram, `normalize` + fuzzy matching, `/lookup`,
       nightly rebuild ([ADR 0005](decisions/0005-title-index-sqlite-trigram.md))
-- [ ] Lookup follow-ups: roman numerals, faster candidate search, recent releases under 500 votes
+- [x] Lookup: recent releases under 500 votes, year and movie/series hints from readers ([ADR 0009](decisions/0009-lookup-hints-and-recent-titles.md))
+- [ ] Lookup follow-ups: roman numerals, faster candidate search, `kind` on `/lookup`
 - [x] `Recognizer` interface + eval harness: precision, recall, p50/p95 latency, cost per scan
       ([ADR 0006](decisions/0006-recognition-interfaces-and-metrics.md); `just eval-recognizer`)
 - [x] OCR baseline: RapidOCR → UI-text filter → lookup (`just eval-recognizer rapidocr`); numbers wait on photos

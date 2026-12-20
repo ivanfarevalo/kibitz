@@ -6,6 +6,8 @@ Every recognition strategy (OCR, vision LLM, poster-image search, voice) ends in
 
 from dataclasses import dataclass
 
+from kibitz.domain.models import TitleKind
+
 
 @dataclass(frozen=True, slots=True)
 class Box:
@@ -29,6 +31,10 @@ class TextRegion:
     text: str
     confidence: float  # 0-1, the reader's own confidence
     box: Box | None = None
+    # Hints for the lookup, when the reader has them: the year and whether it's a movie or a
+    # series (printed on screen, or recognised by a vision model). None means unknown.
+    year: int | None = None
+    kind: TitleKind | None = None
 
 
 @dataclass(frozen=True, slots=True)

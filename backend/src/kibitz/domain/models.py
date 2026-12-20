@@ -7,6 +7,14 @@ from typing import Literal
 TitleType = Literal["movie", "tvSeries", "tvMiniSeries", "tvMovie"]
 TITLE_TYPES: frozenset[str] = frozenset({"movie", "tvSeries", "tvMiniSeries", "tvMovie"})
 
+# What a screen or a reader can tell apart: a streaming UI says "Show" or "Movie", not "tvMovie".
+TitleKind = Literal["movie", "series"]
+SERIES_TYPES: frozenset[str] = frozenset({"tvSeries", "tvMiniSeries"})
+
+
+def kind_of(title_type: str) -> TitleKind:
+    return "series" if title_type in SERIES_TYPES else "movie"
+
 
 @dataclass(frozen=True, slots=True)
 class Title:
