@@ -47,5 +47,10 @@ stored sideways (EXIF rotation) and carrying GPS location.
   `screens/netflix/`; photo names are paths), and carry-over by feature tracking (SIFT and a
   RANSAC homography on the room around the screen), since outline finding failed on real
   photos. A `partial` flag on tiles (cut off by the screen's edge; pre-set by the tile finder),
-  additive, so existing labels read as fully visible. Next: reverse image search per tile once the
-  poster-embedding index exists.
+  additive, so existing labels read as fully visible. Added 2026-12-12: tiles are drawn on the
+  screen flattened by a homography (a "screen view"), since boxes drawn on a slanted photo caught
+  neighbouring text; each tile gains an optional `screen_box` (fractions of the flattened screen),
+  with `box` derived from it, so the schema stays additive and readers of `box` are unaffected.
+  Screen boxes don't move with the camera, so each new photo is seeded with the previous photo's
+  tiles and partial flags; OCR reads tiles from the flattened screen. Next: reverse image search
+  per tile once the poster-embedding index exists.

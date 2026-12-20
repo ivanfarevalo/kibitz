@@ -49,7 +49,8 @@ It imports photos (HEIC/JPEG → upright JPEG, metadata and GPS stripped) into
   "notes": "evening, lamp glare top-left",
   "screen": {"corners": [[0.08, 0.12], [0.93, 0.10], [0.95, 0.88], [0.06, 0.90]]},
   "titles": [
-    {"imdb_id": "tt4574334", "title": "Stranger Things", "box": {"x": 0.12, "y": 0.41, "w": 0.18, "h": 0.06}}
+    {"imdb_id": "tt4574334", "title": "Stranger Things", "box": {"x": 0.12, "y": 0.41, "w": 0.18, "h": 0.06},
+     "screen_box": {"x": 0.07, "y": 0.36, "w": 0.21, "h": 0.07}}
   ],
   "unidentified": [
     {"box": {"x": 0.50, "y": 0.41, "w": 0.18, "h": 0.06}, "note": "too blurry"},
@@ -63,7 +64,9 @@ It imports photos (HEIC/JPEG → upright JPEG, metadata and GPS stripped) into
 - **Folders:** photos may sit in a folder per service (`screens/netflix/`); the eval harness
   searches subfolders and names samples by path (`netflix/2026-12-10-001`).
 - **Titles:** a box around every tile you can identify, with its IMDb title. Find tiles proposes
-  the boxes and OCR suggests titles; you confirm or fix.
+  the boxes and OCR suggests titles; you confirm or fix. Titles missing from our index still get
+  their real IMDb ID (paste the imdb.com link): the harness then counts them as misses, which is
+  the truth about what the product can show.
 - **Unidentified:** tiles you can see but can't name. Keep them, don't delete them: they still
   count as tiles for tuning the tile finder, and if a recognizer names one, the wrong-match list
   in its report shows it for review.
@@ -77,8 +80,10 @@ harness counts any title a recognizer reports that isn't in `titles` as a wrong 
 nothing identifiable unlabelled, and label nothing that isn't identifiable. Delete only boxes that
 aren't tiles (pieces of a poster, text, buttons) and duplicates.
 
-All coordinates are fractions (0–1) of the photo. The harness scores `titles[].imdb_id`; boxes and
-corners are for later stages (AR placement, model training).
+Coordinates are fractions (0–1) of the photo, except `screen_box`: the same tile as fractions of
+the screen flattened to a rectangle (the annotator draws tiles there, then derives `box`). The
+harness scores `titles[].imdb_id`; boxes and corners are for later stages (AR placement, model
+training).
 
 **Capture checklist.** Aim for 30+ photos (10 is enough for a first signal) and, later, a few
 short clips:

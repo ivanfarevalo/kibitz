@@ -11,7 +11,7 @@
     <strong class="brand">Kibitz annotator</strong>
     <select id="image-select" aria-label="Photo"></select>
     <span id="position" class="muted"></span>
-    <span id="zoom" class="muted" title="Pinch or Ctrl/Cmd+scroll to zoom, Z: the screen, 0: whole photo"></span>
+    <span id="zoom" class="muted" title="Wheel or pinch to zoom, Z: the screen, 0: whole photo"></span>
     <button id="prev" title="Previous photo (←)">←</button>
     <button id="next" title="Next photo (→)">→</button>
     <span class="sep"></span>
@@ -20,6 +20,7 @@
       <button data-mode="tile" title="Drag to draw a tile box (B)">Tile <kbd>B</kbd></button>
       <button data-mode="screen" title="Click the 4 corners of the TV screen (Q)">Screen <kbd>Q</kbd></button>
     </div>
+    <button id="view-toggle" title="Show the photo, or the screen flattened to draw tiles on (S)">Photo view <kbd>S</kbd></button>
     <button id="detect-screen" title="Find the TV screen's corners (D)">Detect screen <kbd>D</kbd></button>
     <button id="find-tiles" title="Find tile rectangles inside the screen (F)">Find tiles <kbd>F</kbd></button>
     <button id="suggest" title="OCR the whole photo and add every confident title">Suggest from OCR</button>
@@ -27,6 +28,8 @@
     <label class="check"><input type="checkbox" id="auto-ocr" checked> OCR new boxes</label>
     <span class="grow"></span>
     <button id="import" title="Import new photos from lab/data/inbox">Import inbox</button>
+    <button id="undo" title="Undo (Ctrl/Cmd+Z)" disabled>↶ Undo</button>
+    <button id="redo" title="Redo (Ctrl/Cmd+Shift+Z)" disabled>↷ Redo</button>
     <button id="save" class="primary" title="Save (Ctrl/Cmd+S)">Save</button>
     <span id="status" class="status" role="status"></span>
   </header>
@@ -52,11 +55,15 @@
         <ul>
           <li>The screen is pre-filled from the previous photo (dashed): <kbd>Enter</kbd> accepts it, or drag a corner.</li>
           <li><kbd>Q</kbd> then click the TV's 4 corners (any order), or <kbd>D</kbd> to detect them.</li>
+          <li>Once the screen is set, you draw on the <b>screen view</b>: the TV flattened square-on, so boxes fit tiles exactly. <kbd>S</kbd> switches between it and the photo.</li>
+          <li>A new photo starts with the previous photo's tiles (boxes and partial flags, placed on its screen); <kbd>F</kbd> adds any others it finds.</li>
           <li><kbd>F</kbd> finds tile rectangles inside the screen (also runs when the screen is set).</li>
+          <li>Title not in our index (new, niche, or a TV special)? Paste its imdb.com link or <code>tt…</code> ID into the tile's search box and pick it: it's saved with that ID. What you type in a tile's search box is kept as its note either way.</li>
           <li><kbd>B</kbd> then drag a box around each tile; OCR suggests the title.</li>
           <li>Pick a suggestion, search, or leave a tile unidentified if you can't tell.</li>
           <li><kbd>V</kbd> to move or resize; <kbd>Delete</kbd> removes the selected box.</li>
-          <li>Zoom: pinch, or <kbd>Ctrl/Cmd</kbd>+scroll; <kbd>Z</kbd> zooms to the screen (and stays on for the next photos); <kbd>0</kbd> shows the whole photo; <kbd>+</kbd> <kbd>−</kbd>. Pan: two-finger scroll, or hold <kbd>Space</kbd> and drag.</li>
+          <li><kbd>Ctrl/Cmd</kbd>+<kbd>Z</kbd> undoes the last edit on this photo, <kbd>Ctrl/Cmd</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redoes.</li>
+          <li>Zoom: mouse wheel or pinch, around the cursor; <kbd>Z</kbd> zooms to the screen (and stays on for the next photos); <kbd>0</kbd> shows the whole photo; <kbd>+</kbd> <kbd>−</kbd>. Pan: drag an empty part of the photo, or hold <kbd>Space</kbd> and drag.</li>
           <li><kbd>P</kbd> marks the selected tile partly visible (cut off by the screen's edge); tiles found touching the edge start marked. Label one only if you can still tell what it is.</li>
           <li><kbd>←</kbd> <kbd>→</kbd> change photo (saves automatically); <kbd>Ctrl/Cmd</kbd>+<kbd>S</kbd> saves.</li>
         </ul>
