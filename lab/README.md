@@ -51,7 +51,10 @@ It imports photos (HEIC/JPEG → upright JPEG, metadata and GPS stripped) into
   "titles": [
     {"imdb_id": "tt4574334", "title": "Stranger Things", "box": {"x": 0.12, "y": 0.41, "w": 0.18, "h": 0.06}}
   ],
-  "unidentified": [{"box": {"x": 0.50, "y": 0.41, "w": 0.18, "h": 0.06}, "note": "too blurry"}]
+  "unidentified": [
+    {"box": {"x": 0.50, "y": 0.41, "w": 0.18, "h": 0.06}, "note": "too blurry"},
+    {"box": {"x": 0.12, "y": 0.86, "w": 0.18, "h": 0.04}, "partial": true}
+  ]
 }
 ```
 
@@ -61,7 +64,18 @@ It imports photos (HEIC/JPEG → upright JPEG, metadata and GPS stripped) into
   searches subfolders and names samples by path (`netflix/2026-12-10-001`).
 - **Titles:** a box around every tile you can identify, with its IMDb title. Find tiles proposes
   the boxes and OCR suggests titles; you confirm or fix.
-- **Unidentified:** tiles you can see but can't name (still useful for training a tile detector).
+- **Unidentified:** tiles you can see but can't name. Keep them, don't delete them: they still
+  count as tiles for tuning the tile finder, and if a recognizer names one, the wrong-match list
+  in its report shows it for review.
+- **Partial** (`"partial": true`, on titles or unidentified tiles): cut off by the screen's edge,
+  like Netflix's next row peeking in. Tiles found touching the edge start marked; <kbd>P</kbd>
+  toggles. Lets results be split into fully and partly visible tiles.
+
+**The labelling rule:** label a tile with its title only if someone looking at *this photo* could
+tell what it is (artwork or partial text count; checking the TV or remembering doesn't). The
+harness counts any title a recognizer reports that isn't in `titles` as a wrong match, so leave
+nothing identifiable unlabelled, and label nothing that isn't identifiable. Delete only boxes that
+aren't tiles (pieces of a poster, text, buttons) and duplicates.
 
 All coordinates are fractions (0–1) of the photo. The harness scores `titles[].imdb_id`; boxes and
 corners are for later stages (AR placement, model training).

@@ -76,3 +76,24 @@ def test_v1_labels_without_boxes_still_load(tmp_path: Path) -> None:
     )
     label = load_label(tmp_path / "old.jpg")
     assert label.titles[0].box is None
+
+
+def test_partial_flag_round_trips_and_defaults_to_false(tmp_path: Path) -> None:
+    image = tmp_path / "a.jpg"
+    image.write_bytes(b"")
+    box = {"x": 0.1, "y": 0.8, "w": 0.2, "h": 0.2}
+    label = Label.model_validate(
+        {
+            "titles": [
+                {"imdb_id": "tt0903747", "title": "Breaking Bad", "box": box, "partial": True}
+            ],
+            "unidentified": [{"box": box, "partial": True, "note": "next row"}],
+        }
+    )
+    save_label(image, label)
+    loaded = load_label(image)
+    assert loaded.titles[0].partial and loaded.unidentified[0].partial
+    assert loaded.unidentified[0].note == "next row"
+    # Labels saved before the flag existed load as fully visible.
+    old = Label.model_validate({"unidentified": [{"box": box}], "titles": []})
+    assert old.unidentified[0].partial is False

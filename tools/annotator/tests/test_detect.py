@@ -140,3 +140,20 @@ def test_track_screen_gives_up_on_a_different_room() -> None:
     before = room_photo(seed=1, screen_seed=10)
     elsewhere = room_photo(seed=2, screen_seed=10)
     assert track_screen(before, fractions(ROOM_SCREEN), elsewhere) is None
+
+
+def test_tiles_cut_by_the_screen_edge_are_marked_partial() -> None:
+    scene = make_scene()
+    assert not any(t.partial for t in detect_tiles(scene.jpeg, scene.screen))
+    # Pretend the screen ends 70% of the way down: the poster row is sliced by its bottom edge,
+    # like Netflix's next row peeking in.
+    tl, tr, br, bl = scene.screen
+    cut = 0.7
+    shorter = [
+        tl,
+        tr,
+        (tr[0] + cut * (br[0] - tr[0]), tr[1] + cut * (br[1] - tr[1])),
+        (tl[0] + cut * (bl[0] - tl[0]), tl[1] + cut * (bl[1] - tl[1])),
+    ]
+    tiles = detect_tiles(scene.jpeg, shorter)
+    assert [t.partial for t in tiles] == [False] * 5 + [True] * 6

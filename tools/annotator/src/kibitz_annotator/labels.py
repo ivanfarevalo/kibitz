@@ -55,11 +55,13 @@ class TitleLabel(BaseModel):
     imdb_id: Annotated[str, Field(pattern=r"^tt\d{7,9}$")]
     title: str
     box: BoxLabel | None = None
+    partial: bool = False  # cut off by the screen's edge (e.g. the next row peeking in)
 
 
 class TileLabel(BaseModel):
     box: BoxLabel
     note: str = ""
+    partial: bool = False
 
 
 class Label(BaseModel):

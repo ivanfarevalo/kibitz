@@ -30,7 +30,9 @@ just annotate      # imports lab/data/inbox, opens http://127.0.0.1:8010
    <kbd>B</kbd> (drag a box). New boxes take the top OCR suggestion automatically when the
    product's own lookup is confident.
 4. **Fix or confirm:** pick an OCR suggestion, search IMDb titles by name, or leave a tile
-   unidentified. Each title shows its year, type, IMDb rating, votes and a link to imdb.com.
+   unidentified (keep its box). **Partly visible** (<kbd>P</kbd>) marks a tile cut off by the
+   screen's edge; tiles found touching the edge start marked (violet, ◐). Label a title only if
+   the photo itself shows what it is: see the labelling rule in `lab/README.md`. Each title shows its year, type, IMDb rating, votes and a link to imdb.com.
    **Suggest from OCR** pre-draws a box for every confident title in the whole photo, which you
    then stretch to cover the tile.
 5. **Save:** <kbd>Ctrl/Cmd</kbd>+<kbd>S</kbd>. Moving to another photo (<kbd>←</kbd>
