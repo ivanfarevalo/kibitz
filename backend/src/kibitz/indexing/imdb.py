@@ -35,6 +35,7 @@ VOTE_THRESHOLDS: tuple[int, ...] = (100, 250, 500, 1000, 5000)
 # Sanity floor: ~17% below the 96.5k titles a 500-vote build had on 2026-11-30, so a
 # truncated download or broken parse fails loudly while normal day-to-day drift passes.
 DEFAULT_MIN_TITLES = 80_000
+RECENT_MIN_VOTES = 100
 KNOWN_TITLES = ("tt0903747", "tt4574334", "tt0111161")
 
 SCHEMA = """
@@ -72,6 +73,11 @@ class BuildConfig:
     raw_dir: Path
     out_path: Path
     min_votes: int = 500
+    # New releases haven't had time to collect votes: titles that started this year or last
+    # (`recent_years`) need only `recent_min_votes`. Set it to `min_votes` to turn this off.
+    recent_min_votes: int = RECENT_MIN_VOTES
+    recent_years: int = 2
+    this_year: int | None = None  # None: the build date's year (tests pin it)
     min_titles: int = DEFAULT_MIN_TITLES
     required_ids: tuple[str, ...] = KNOWN_TITLES
     download: bool = True
@@ -81,6 +87,7 @@ class BuildConfig:
 @dataclass(slots=True)
 class BuildReport:
     titles: int = 0
+    recent_titles: int = 0  # kept only thanks to the lower floor for new releases
     names: int = 0
     skipped_unnormalisable: int = 0
     titles_at_votes: dict[int, int] = field(default_factory=dict[int, int])
@@ -147,9 +154,17 @@ def load_ratings(path: Path, floor: int) -> dict[str, tuple[float, int]]:
 
 
 def load_titles(
-    path: Path, ratings: dict[str, tuple[float, int]], min_votes: int, report: BuildReport
+    path: Path,
+    ratings: dict[str, tuple[float, int]],
+    min_votes: int,
+    report: BuildReport,
+    recent: tuple[int, int] | None = None,
 ) -> tuple[dict[str, _TitleRow], dict[str, dict[str, bool]]]:
-    """Kept titles and their names (norm_title -> is_primary)."""
+    """Kept titles and their names (norm_title -> is_primary).
+
+    `recent` is (since_year, min_votes): titles starting in or after since_year need only that
+    many votes.
+    """
     titles: dict[str, _TitleRow] = {}
     names: dict[str, dict[str, bool]] = {}
     at_votes = dict.fromkeys(VOTE_THRESHOLDS, 0)
@@ -162,7 +177,12 @@ def load_titles(
             if votes >= threshold:
                 at_votes[threshold] += 1
         if votes < min_votes:
-            continue
+            start_year = _int(start)
+            if not (
+                recent and start_year is not None and start_year >= recent[0] and votes >= recent[1]
+            ):
+                continue
+            report.recent_titles += 1
         titles[imdb_id] = _TitleRow(
             imdb_id, primary, _int(start), _int(end), type_, _int(runtime),
             None if genres == NULL else genres, rating, votes,
@@ -248,6 +268,8 @@ def write_meta(path: Path, report: BuildReport, config: BuildConfig) -> None:
         "schema_version": str(SCHEMA_VERSION),
         "source": BASE_URL,
         "min_votes": str(config.min_votes),
+        "recent_min_votes": str(config.recent_min_votes),
+        "recent_since": str(_recent_since(config)),
         "title_count": str(report.titles),
         "name_count": str(report.names),
         "titles_at_votes": json.dumps(report.titles_at_votes),
@@ -278,6 +300,11 @@ def check(path: Path, config: BuildConfig) -> None:
 # ------------------------------------------------------------------ orchestrate
 
 
+def _recent_since(config: BuildConfig) -> int:
+    this_year = config.this_year if config.this_year is not None else datetime.now(UTC).year
+    return this_year - config.recent_years + 1
+
+
 def build_index(config: BuildConfig) -> BuildReport:
     report = BuildReport()
     started = time.perf_counter()
@@ -292,11 +319,12 @@ def build_index(config: BuildConfig) -> BuildReport:
         download(config.raw_dir, config.max_age_hours)
         lap("download")
 
-    floor = min((*VOTE_THRESHOLDS, config.min_votes))
+    floor = min((*VOTE_THRESHOLDS, config.min_votes, config.recent_min_votes))
     ratings = load_ratings(config.raw_dir / "title.ratings.tsv.gz", floor)
     lap("ratings")
+    recent = (_recent_since(config), config.recent_min_votes)
     titles, names = load_titles(
-        config.raw_dir / "title.basics.tsv.gz", ratings, config.min_votes, report
+        config.raw_dir / "title.basics.tsv.gz", ratings, config.min_votes, report, recent
     )
     lap("basics")
     load_aliases(config.raw_dir / "title.akas.tsv.gz", titles, names)

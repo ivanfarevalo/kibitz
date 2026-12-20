@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from imdb_fixture import write_imdb_fixture
+from imdb_fixture import FIXTURE_YEAR, write_imdb_fixture
 
 from kibitz.config import Environment, Settings
 from kibitz.indexing.imdb import BuildConfig, build_index
@@ -23,6 +23,7 @@ def fixture_data_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
             min_titles=1,
             required_ids=(),
             download=False,
+            this_year=FIXTURE_YEAR,
         )
     )
     return data_dir

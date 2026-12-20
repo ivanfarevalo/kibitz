@@ -21,7 +21,7 @@ def test_health_without_index_is_degraded(client: TestClient) -> None:
 def test_health_with_index_is_ok(indexed_client: TestClient) -> None:
     body = indexed_client.get("/api/v1/health").json()
     assert body["status"] == "ok"
-    assert body["imdb_titles"] == 11
+    assert body["imdb_titles"] == 12
     assert body["imdb_built_at"] is not None
 
 

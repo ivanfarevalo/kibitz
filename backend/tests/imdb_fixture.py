@@ -18,6 +18,7 @@ BASICS = [
     ("tt6468322", "tvSeries", "La casa de papel", "La casa de papel", "0", "2017", "2021", "70", "Action,Crime"),
     ("tt1013752", "movie", "Fast & Furious", "Fast & Furious", "0", "2009", N, "107", "Action,Crime"),
     ("tt0245429", "movie", "千と千尋の神隠し", "千と千尋の神隠し", "0", "2001", N, "125", "Animation"),  # rescued by its US alias
+    ("tt0000016", "tvSeries", "Fresh Show", "Fresh Show", "0", "2025", N, "50", "Drama"),  # recent: lower floor
     # Filtered out:
     ("tt0000010", "movie", "Adult Thing", "Adult Thing", "1", "2010", N, "90", "Adult"),
     ("tt0000011", "tvEpisode", "Pilot", "Pilot", "0", "2010", N, "45", "Drama"),
@@ -25,6 +26,7 @@ BASICS = [
     ("tt0000013", "short", "A Short", "A Short", "0", "2010", N, "9", "Short"),
     ("tt0000014", "movie", "Unrated Film", "Unrated Film", "0", "2010", N, "90", "Drama"),
     ("tt0000015", "movie", "東京物語", "東京物語", "0", "1953", N, "136", "Drama"),  # no English alias
+    ("tt0000017", "movie", "Fresh Flop", "Fresh Flop", "0", "2026", N, "90", "Drama"),  # recent, too few votes
 ]  # fmt: skip
 
 RATINGS = [
@@ -45,6 +47,8 @@ RATINGS = [
     ("tt0000012", "6.0", "300"),  # below min_votes
     ("tt0000013", "7.0", "9000"),
     ("tt0000015", "8.1", "70000"),
+    ("tt0000016", "7.5", "150"),  # recent, above the recent floor
+    ("tt0000017", "4.0", "50"),  # recent, below it
     # tt0000014 has no rating at all
 ]
 
@@ -74,5 +78,7 @@ def write_imdb_fixture(raw_dir: Path) -> Path:
     return raw_dir
 
 
-# The first 11 data rows are kept; everything after "Filtered out" is dropped.
-KEPT_IDS = {row[0] for row in BASICS[1:12]}
+# The first 12 data rows are kept (with the build's year pinned to FIXTURE_YEAR); everything
+# after "Filtered out" is dropped.
+FIXTURE_YEAR = 2026
+KEPT_IDS = {row[0] for row in BASICS[1:13]}

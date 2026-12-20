@@ -15,7 +15,8 @@ def _args(tmp_path: Path, *extra: str) -> list[str]:
 
 
 def test_cli_builds_and_prints_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(_args(tmp_path, "--min-titles", "1")) == 0
+    # The recent-title floor is off: whether a fixture title counts as recent depends on the year.
+    assert main(_args(tmp_path, "--min-titles", "1", "--recent-min-votes", "500")) == 0
     assert (tmp_path / "imdb.db").is_file()
     assert '"titles": 11' in capsys.readouterr().out
 
