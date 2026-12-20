@@ -42,7 +42,7 @@ class TextLookupRecognizer:
             regions = tuple(self._region_filter(regions))
         for region in regions:
             try:
-                match = self._lookup.lookup(region.text)
+                match = self._lookup.lookup(region.text, region.year, region.kind)
             except NoConfidentMatchError:
                 unmatched.append(region.text)
                 continue

@@ -14,6 +14,7 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from kibitz.domain.models import TitleKind
 from kibitz.domain.recognition import Box, TextRegion
 
 DEFAULT_MODEL = "claude-opus-5-5"
@@ -28,13 +29,25 @@ SYSTEM_PROMPT = (
     "Answer only with the requested structured output."
 )
 
+# Many titles share a name (Love, the 2015 film and the 2016 series), so the lookup takes a year
+# and a kind as hints. What the screen prints is kept apart from what Claude recognises, so the
+# two sources can be scored separately (`hints` decides which to use; ADR 0009).
+HINTS_PROMPT = (
+    "Many titles share a name, so also give, only when you can: shown_year and shown_kind, the "
+    "release year and whether it is a movie or a series, only if printed on screen for that "
+    "title (for example 'Show', 'Movie', '3 Seasons', '2018'); and known_year and known_kind, "
+    "the original release year and kind of the title, if you recognise this specific title (from "
+    "its artwork, cast or context). Omit any you are not sure of."
+)
+
 USER_PROMPT = (
     "The image at {path} is a photo of a TV showing a streaming service. It is {width}x{height} "
     "pixels. List every movie or TV show title visible on the screen, written as it appears "
     "(including stylised title art on posters and tiles). Skip menus, buttons, row headers, "
     "badges, ratings, years and episode labels. For each title give your confidence from 0 to 1 "
     "that you read it correctly, and its bounding box in absolute pixel coordinates of this "
-    "image: x1,y1 top-left and x2,y2 bottom-right. If no title is readable, return an empty list."
+    "image: x1,y1 top-left and x2,y2 bottom-right. " + HINTS_PROMPT + " If no title is "
+    "readable, return an empty list."
 )
 
 OUTPUT_SCHEMA: dict[str, Any] = {
@@ -47,6 +60,10 @@ OUTPUT_SCHEMA: dict[str, Any] = {
                 "properties": {
                     "text": {"type": "string"},
                     "confidence": {"type": "number"},
+                    "shown_year": {"type": "integer"},
+                    "shown_kind": {"type": "string", "enum": ["movie", "series"]},
+                    "known_year": {"type": "integer"},
+                    "known_kind": {"type": "string", "enum": ["movie", "series"]},
                     "box": {
                         "type": "object",
                         "properties": {
@@ -139,8 +156,36 @@ def to_regions(output: Any, width: int, height: int) -> tuple[TextRegion, ...]:
             confidence = min(1.0, max(0.0, float(item.get("confidence", 0.0))))
         except (TypeError, ValueError):
             confidence = 0.0
-        regions.append(TextRegion(text, round(confidence, 3), _box(item.get("box"), width, height)))
+        year, kind = hints(item)
+        box = _box(item.get("box"), width, height)
+        regions.append(TextRegion(text, round(confidence, 3), box, year, kind))
     return tuple(regions)
+
+
+def hints(
+    item: dict[str, Any],
+    year_sources: tuple[str, ...] = ("shown",),
+    kind_sources: tuple[str, ...] = ("shown", "known"),
+) -> tuple[int | None, TitleKind | None]:
+    """The year and kind hints from one item: the first valid value from each source list.
+
+    By default the year comes only from the screen: Claude's remembered years are wrong for
+    releases newer than its training data, and a wrong year rejects the right title. Its
+    movie-or-series call is reliable, so the kind may come from either.
+    """
+    year: int | None = None
+    kind: TitleKind | None = None
+    for source in year_sources:
+        raw = item.get(f"{source}_year")
+        if isinstance(raw, int) and 1880 <= raw <= 2100:
+            year = raw
+            break
+    for source in kind_sources:
+        raw = item.get(f"{source}_kind")
+        if raw in ("movie", "series"):
+            kind = raw
+            break
+    return year, kind
 
 
 def _box(raw: Any, width: int, height: int) -> Box | None:

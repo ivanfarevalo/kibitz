@@ -127,3 +127,25 @@ def test_primary_name_beats_another_titles_alias() -> None:
     )
     assert match is not None
     assert match.title is fast_2009
+
+
+LOVE_FILM = make_title("tt3774694", "Love", year=2015, votes=60_000, type_="movie")
+LOVE_SERIES = make_title("tt4061080", "Love", year=2016, votes=40_000, type_="tvSeries")
+
+
+def test_kind_hint_picks_the_series_over_a_more_popular_film() -> None:
+    cands = [candidate(LOVE_FILM), candidate(LOVE_SERIES)]
+    assert choose("love", cands) is not None and choose("love", cands).title == LOVE_FILM  # type: ignore[union-attr]
+    match = choose("love", cands, kind="series")
+    assert match is not None and match.title == LOVE_SERIES
+
+
+def test_kind_mismatch_rejects_the_only_candidate() -> None:
+    assert choose("love", [candidate(LOVE_FILM)], kind="series") is None
+
+
+def test_tv_movie_counts_as_a_movie_and_miniseries_as_a_series() -> None:
+    tv_movie = make_title("tt1", "Love", type_="tvMovie")
+    mini = make_title("tt2", "Love", type_="tvMiniSeries")
+    assert choose("love", [candidate(tv_movie)], kind="movie") is not None
+    assert choose("love", [candidate(mini)], kind="series") is not None

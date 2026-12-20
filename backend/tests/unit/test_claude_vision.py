@@ -7,6 +7,7 @@ from kibitz.adapters.claude_vision import (
     MAX_EDGE,
     MAX_VISUAL_TOKENS,
     ClaudeReadError,
+    hints,
     prepare_image,
     resized_size,
     to_regions,
@@ -96,3 +97,24 @@ def test_to_regions_clamps_swaps_and_drops_bad_boxes() -> None:
 def test_to_regions_rejects_wrong_shape() -> None:
     with pytest.raises(ClaudeReadError):
         to_regions({"answer": []}, 100, 100)
+
+
+def test_to_regions_reads_hints_preferring_what_the_screen_shows() -> None:
+    output = {
+        "titles": [
+            {"text": "Love", "confidence": 0.9, "shown_kind": "series", "known_kind": "movie",
+             "shown_year": 2018, "known_year": 2016},
+            {"text": "Taxi", "confidence": 0.9, "known_year": 2004, "known_kind": "movie"},
+            {"text": "Ozark", "confidence": 0.9, "shown_year": 99, "shown_kind": "show"},
+        ]
+    }  # fmt: skip
+    love, taxi, ozark = to_regions(output, width=100, height=100)
+    assert (love.year, love.kind) == (2018, "series")
+    assert (taxi.year, taxi.kind) == (None, "movie")  # a remembered year is not used
+    assert (ozark.year, ozark.kind) == (None, None)  # invalid values are ignored
+
+
+def test_hint_sources_are_configurable() -> None:
+    item = {"known_year": 2016, "known_kind": "series", "shown_year": 2018}
+    assert hints(item, kind_sources=("shown",)) == (2018, None)
+    assert hints(item, year_sources=("known",)) == (2016, "series")
