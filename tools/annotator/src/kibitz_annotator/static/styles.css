@@ -40,6 +40,8 @@ a { color: var(--accent); }
 .stage { position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 10px; }
 #canvas { display: block; cursor: default; }
 #canvas.draw { cursor: crosshair; }
+#canvas.pan { cursor: grab; }
+#canvas.panning { cursor: grabbing; }
 .empty { position: absolute; text-align: center; color: var(--muted); }
 
 .side { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }

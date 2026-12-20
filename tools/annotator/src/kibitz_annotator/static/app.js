@@ -1,10 +1,16 @@
 // @ts-check
 // Kibitz annotator UI: one canvas over the photo, one card per tile in the sidebar.
-// All coordinates are stored as fractions (0-1) of the photo, origin top-left.
+// Coordinates are fractions (0-1), origin top-left, in one of two spaces:
+// - photo: the photo as taken (`item.box`, the screen corners);
+// - screen: the screen flattened to a rectangle (`item.sbox`). (u, v) here is the point the
+//   homography from the unit square onto the 4 screen corners sends to the photo.
+// Once the screen is set, tiles are drawn on the flattened screen (the "screen view"), and each
+// tile keeps both boxes in step: the screen box is where it is on the TV, the photo box is its
+// outline in the photo.
 
 /** @typedef {{x: number, y: number, w: number, h: number}} Box */
-/** @typedef {{imdb_id: string, title: string, year: number|null, type: string, rating: number, votes: number, similarity: number, confident: boolean, source_text: string, imdb_url: string, box?: Box|null}} Suggestion */
-/** @typedef {{id: number, box: Box|null, imdb_id: string|null, title: string|null, meta: any, ocr: {lines: string[], suggestions: Suggestion[]}|null, ocrLoading: boolean, results: Suggestion[], query?: string}} Item */
+/** @typedef {{imdb_id: string, title: string, year: number|null, type: string, rating: number, votes: number, similarity: number, confident: boolean, source_text: string, imdb_url: string, box?: Box|null, notInIndex?: boolean}} Suggestion */
+/** @typedef {{id: number, box: Box|null, imdb_id: string|null, title: string|null, meta: any, ocr: {lines: string[], suggestions: Suggestion[]}|null, ocrLoading: boolean, results: Suggestion[], query?: string, partial?: boolean, note?: string, sbox?: Box|null}} Item */
 
 const $ = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (document.querySelector(sel));
 const canvas = /** @type {HTMLCanvasElement} */ ($("#canvas"));
@@ -16,7 +22,12 @@ const state = {
   /** @type {{name: string, labelled: boolean, titles: number, unidentified: number, screen: boolean}[]} */
   images: [],
   index: -1,
-  /** @type {HTMLImageElement|null} */ img: null,
+  /** @type {HTMLImageElement|null} */ img: null, // what the canvas shows: photoImg or screenImg
+  /** @type {HTMLImageElement|null} */ photoImg: null,
+  /** @type {HTMLImageElement|null} */ screenImg: null, // the flattened screen, for screenImgKey
+  screenImgKey: "",
+  space: "photo", // "photo" or "screen": which image the canvas shows and boxes are edited in
+  preferScreen: true, // open photos with a set screen in the screen view (S toggles)
   /** @type {Item[]} */ items: [],
   /** @type {[number, number][]|null} */ screen: null,
   screenSuggested: false, // pre-filled from another photo; saved only once accepted
@@ -25,7 +36,10 @@ const state = {
   mode: "select",
   dirty: false,
   /** @type {any} */ drag: null,
-  view: { scale: 1, w: 0, h: 0 },
+  // cw, ch: canvas size; w, h: the photo fitted at zoom 1; ox, oy: where the photo's top-left is.
+  view: { cw: 0, ch: 0, w: 0, h: 0, zoom: 1, ox: 0, oy: 0 },
+  zoomToScreen: false, // after Z, each photo opens zoomed to its screen (photos share the spot)
+  spaceDown: false,
   nextId: 1,
   /** @type {string[]} */ services: [],
 };
@@ -71,7 +85,11 @@ const round = (v) => Math.round(v * 10000) / 10000;
 /** @param {MouseEvent} e */
 function toFrac(e) {
   const r = canvas.getBoundingClientRect();
-  return { x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height) };
+  const v = state.view;
+  return {
+    x: clamp((e.clientX - r.left - v.ox) / (v.w * v.zoom)),
+    y: clamp((e.clientY - r.top - v.oy) / (v.h * v.zoom)),
+  };
 }
 
 /** Order 4 points as top-left, top-right, bottom-right, bottom-left. @param {[number, number][]} pts */
@@ -87,39 +105,269 @@ const inside = (p, b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= 
 
 /** Distance in screen pixels between two fractional points. */
 function pxDist(/** @type {number} */ ax, /** @type {number} */ ay, /** @type {number} */ bx, /** @type {number} */ by) {
-  return Math.hypot((ax - bx) * state.view.w, (ay - by) * state.view.h);
+  const v = state.view;
+  return Math.hypot((ax - bx) * v.w * v.zoom, (ay - by) * v.h * v.zoom);
 }
 
 /** @param {Box} b @returns {[number, number][]} */
 const corners = (b) => [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
+
+// ------------------------------------------------------------------ screen space
+
+/** @type {[number, number][]} */
+const UNIT = [[0, 0], [1, 0], [1, 1], [0, 1]];
+
+/** The 3x3 homography (row-major, last entry 1) sending src[i] to dst[i] for 4 point pairs.
+ * @param {[number, number][]} src @param {[number, number][]} dst @returns {number[]} */
+function homography(src, dst) {
+  /** @type {number[][]} */
+  const rows = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = src[i];
+    const [u, v] = dst[i];
+    rows.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]);
+    rows.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+  }
+  // Gaussian elimination with partial pivoting on the 8x9 augmented matrix.
+  for (let c = 0; c < 8; c++) {
+    let pivot = c;
+    for (let r = c + 1; r < 8; r++) if (Math.abs(rows[r][c]) > Math.abs(rows[pivot][c])) pivot = r;
+    [rows[c], rows[pivot]] = [rows[pivot], rows[c]];
+    for (let r = 0; r < 8; r++) {
+      if (r === c) continue;
+      const f = rows[r][c] / rows[c][c];
+      for (let k = c; k < 9; k++) rows[r][k] -= f * rows[c][k];
+    }
+  }
+  return [...rows.map((row, i) => row[8] / row[i]), 1];
+}
+
+/** @param {number[]} H @param {[number, number]} p @returns {[number, number]} */
+function apply(H, [x, y]) {
+  const d = H[6] * x + H[7] * y + H[8];
+  return [(H[0] * x + H[1] * y + H[2]) / d, (H[3] * x + H[4] * y + H[5]) / d];
+}
+
+/** Axis-aligned bounds of points, clamped to the frame. @param {[number, number][]} pts */
+function bounds(pts) {
+  const xs = pts.map(([x]) => x);
+  const ys = pts.map(([, y]) => y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return normBox({ x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y });
+}
+
+/** The photo-space quad of a screen box. @param {Box} sbox @param {[number, number][]} screen */
+const sboxQuad = (sbox, screen) => corners(sbox).map((p) => apply(homography(UNIT, screen), p));
+/** @param {Box} sbox @param {[number, number][]} screen */
+const sboxToBox = (sbox, screen) => bounds(sboxQuad(sbox, screen));
+/** @param {Box} box @param {[number, number][]} screen */
+const boxToSbox = (box, screen) => bounds(corners(box).map((p) => apply(homography(screen, UNIT), p)));
+
+/** A screen that tiles can be placed on: 4 corners, accepted (not a dashed suggestion). */
+const hasScreen = () => state.screen?.length === 4 && !state.screenSuggested;
+const inScreen = () => state.space === "screen";
+
+/** The item's box in the space being shown. @param {Item} item */
+const geo = (item) => (inScreen() ? item.sbox ?? null : item.box);
+
+/** Set the item's box in the space being shown, and keep the other space in step.
+ * @param {Item} item @param {Box} b */
+function setGeo(item, b) {
+  const screen = /** @type {[number, number][]} */ (state.screen);
+  if (inScreen()) {
+    item.sbox = b;
+    item.box = sboxToBox(b, screen);
+  } else {
+    item.box = b;
+    item.sbox = hasScreen() ? boxToSbox(b, screen) : null;
+  }
+}
+
+/** After the screen corners change: screen boxes stay where they are on the TV, photo boxes
+ * follow; tiles drawn on the photo before the screen was set get their screen boxes. */
+function syncToScreen() {
+  if (!hasScreen()) return;
+  const screen = /** @type {[number, number][]} */ (state.screen);
+  for (const item of state.items) {
+    if (item.sbox) item.box = sboxToBox(item.sbox, screen);
+    else if (item.box) item.sbox = boxToSbox(item.box, screen);
+  }
+}
+
+/** Load the flattened screen for the current corners (cached per photo and corners). */
+async function ensureScreenImg() {
+  const name = current();
+  if (!name || !hasScreen()) return false;
+  const key = `${name}|${JSON.stringify(state.screen)}`;
+  if (state.screenImg && state.screenImgKey === key) return true;
+  const img = new Image();
+  const c = /** @type {[number, number][]} */ (state.screen).flat().join(",");
+  img.src = `/api/images/${enc(name)}/screen-view?corners=${c}`;
+  await img.decode();
+  if (current() !== name) return false;
+  state.screenImg = img;
+  state.screenImgKey = key;
+  return true;
+}
+
+/** Show the photo or the flattened screen. @param {"photo"|"screen"} space */
+async function setSpace(space) {
+  if (space === "screen" && !hasScreen()) {
+    status("Set the screen first (Q, D, or Enter on the suggestion)", "error");
+    space = "photo";
+  }
+  if (space === "screen" && !(await ensureScreenImg())) return;
+  state.space = space;
+  state.img = space === "screen" ? state.screenImg : state.photoImg;
+  const btn = $("#view-toggle");
+  btn.setAttribute("aria-pressed", String(space === "screen"));
+  btn.firstChild && (btn.firstChild.textContent = space === "screen" ? "Screen view " : "Photo view ");
+  if (space === "screen" && state.mode === "screen") setMode("select");
+  layout();
+}
 
 // ------------------------------------------------------------------ drawing
 
 function layout() {
   if (!state.img) return;
   const stage = $("#stage");
-  const sw = stage.clientWidth - 20;
-  const sh = stage.clientHeight - 20;
-  const scale = Math.min(sw / state.img.naturalWidth, sh / state.img.naturalHeight);
-  const w = Math.floor(state.img.naturalWidth * scale);
-  const h = Math.floor(state.img.naturalHeight * scale);
+  const cw = stage.clientWidth - 20;
+  const ch = stage.clientHeight - 20;
+  const scale = Math.min(cw / state.img.naturalWidth, ch / state.img.naturalHeight);
   const dpr = window.devicePixelRatio || 1;
-  canvas.style.width = `${w}px`;
-  canvas.style.height = `${h}px`;
-  canvas.width = Math.floor(w * dpr);
-  canvas.height = Math.floor(h * dpr);
+  canvas.style.width = `${cw}px`;
+  canvas.style.height = `${ch}px`;
+  canvas.width = Math.floor(cw * dpr);
+  canvas.height = Math.floor(ch * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  state.view = { scale, w, h };
+  const w = state.img.naturalWidth * scale;
+  const h = state.img.naturalHeight * scale;
+  state.view = { cw, ch, w, h, zoom: 1, ox: (cw - w) / 2, oy: (ch - h) / 2 };
+  showZoom();
+  if (!(state.zoomToScreen && zoomToScreen())) draw();
+}
+
+// ------------------------------------------------------------------ zoom and pan
+
+const MAX_ZOOM = 24;
+
+/** Keep the photo on the canvas: centred when smaller, edges never pulled inside when larger. */
+function clampView() {
+  const v = state.view;
+  const w = v.w * v.zoom;
+  const h = v.h * v.zoom;
+  v.ox = w <= v.cw ? (v.cw - w) / 2 : Math.min(0, Math.max(v.cw - w, v.ox));
+  v.oy = h <= v.ch ? (v.ch - h) / 2 : Math.min(0, Math.max(v.ch - h, v.oy));
+}
+
+/** Zoom by `factor`, keeping the canvas point (cx, cy) fixed. */
+function zoomAt(/** @type {number} */ factor, /** @type {number} */ cx, /** @type {number} */ cy) {
+  const v = state.view;
+  const zoom = Math.min(MAX_ZOOM, Math.max(1, v.zoom * factor));
+  const k = zoom / v.zoom;
+  v.ox = cx - (cx - v.ox) * k;
+  v.oy = cy - (cy - v.oy) * k;
+  v.zoom = zoom;
+  clampView();
+  showZoom();
   draw();
 }
 
-function draw() {
-  const { w, h } = state.view;
-  ctx.clearRect(0, 0, w, h);
+/** Fill the canvas with the screen (plus a margin). False if there's no screen yet. */
+function zoomToScreen() {
+  if (inScreen()) return false; // the screen view already is the screen
+  if (!state.img || state.screen?.length !== 4) return false;
+  const v = state.view;
+  const xs = state.screen.map(([x]) => x);
+  const ys = state.screen.map(([, y]) => y);
+  const pad = 0.06;
+  const bw = (Math.max(...xs) - Math.min(...xs)) * (1 + 2 * pad);
+  const bh = (Math.max(...ys) - Math.min(...ys)) * (1 + 2 * pad);
+  const cx = (Math.max(...xs) + Math.min(...xs)) / 2;
+  const cy = (Math.max(...ys) + Math.min(...ys)) / 2;
+  v.zoom = Math.min(MAX_ZOOM, Math.max(1, Math.min(v.cw / (bw * v.w), v.ch / (bh * v.h))));
+  v.ox = v.cw / 2 - cx * v.w * v.zoom;
+  v.oy = v.ch / 2 - cy * v.h * v.zoom;
+  clampView();
+  showZoom();
+  draw();
+  return true;
+}
+
+function fitPhoto() {
+  state.zoomToScreen = false;
+  const v = state.view;
+  v.zoom = 1;
+  clampView();
+  showZoom();
+  draw();
+}
+
+function showZoom() {
+  $("#zoom").textContent = state.img ? `${Math.round(state.view.zoom * 100)}%` : "";
+}
+
+/** Zoom at the cursor, or at the middle of the canvas when the cursor is elsewhere on the page. */
+function zoomAtPointer(/** @type {number} */ factor, /** @type {{clientX: number, clientY: number}} */ e) {
   if (!state.img) return;
+  const r = canvas.getBoundingClientRect();
+  const over = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  zoomAt(factor, over ? e.clientX - r.left : r.width / 2, over ? e.clientY - r.top : r.height / 2);
+}
+
+/** The browser has pinch-zoomed the page itself: pinching out has to reach it to undo that. */
+const pageZoomed = () => (window.visualViewport?.scale ?? 1) > 1.01;
+
+// The wheel zooms over the canvas. A pinch zooms the photo wherever the cursor is: anywhere the
+// page doesn't handle it, the browser zooms the whole page instead. Chrome and Firefox report a
+// trackpad pinch as ctrl+wheel. deltaMode: 0 pixels, 1 lines, 2 pages.
+window.addEventListener(
+  "wheel",
+  (e) => {
+    if (!e.ctrlKey && e.target !== canvas) return; // scrolling the sidebar
+    if (e.ctrlKey && e.deltaY > 0 && pageZoomed()) return;
+    e.preventDefault();
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+    const speed = e.ctrlKey ? 0.01 : 0.002; // pinch deltas are small, wheel deltas large
+    zoomAtPointer(Math.exp(-Math.max(-300, Math.min(300, dy)) * speed), e);
+  },
+  { passive: false },
+);
+
+// Safari reports a trackpad pinch as gesture events, not ctrl+wheel.
+let gestureScale = 1;
+let gestureIsPage = false;
+window.addEventListener("gesturestart", (e) => {
+  gestureIsPage = pageZoomed();
+  if (gestureIsPage) return;
+  e.preventDefault();
+  gestureScale = 1;
+});
+window.addEventListener("gesturechange", (e) => {
+  if (gestureIsPage) return;
+  e.preventDefault();
+  const g = /** @type {any} */ (e);
+  zoomAtPointer(g.scale / gestureScale, g);
+  gestureScale = g.scale;
+});
+window.addEventListener("gestureend", (e) => {
+  if (!gestureIsPage) e.preventDefault();
+});
+
+function draw() {
+  const v = state.view;
+  ctx.clearRect(0, 0, v.cw, v.ch);
+  if (!state.img) return;
+  ctx.save();
+  ctx.translate(v.ox, v.oy);
+  // Everything below draws in photo space at the current zoom; text and handles keep their size.
+  const w = v.w * v.zoom;
+  const h = v.h * v.zoom;
+  ctx.imageSmoothingQuality = "high";
   ctx.drawImage(state.img, 0, 0, w, h);
 
-  if (state.screen?.length) {
+  if (state.screen?.length && !inScreen()) {
     ctx.strokeStyle = "#6b9fe0";
     ctx.fillStyle = state.screenSuggested ? "rgba(107, 159, 224, 0.04)" : "rgba(107, 159, 224, 0.10)";
     ctx.lineWidth = 2;
@@ -134,18 +382,26 @@ function draw() {
   }
 
   state.items.forEach((item, i) => {
-    if (!item.box) return;
-    const b = item.box;
+    const b = geo(item);
+    if (!b) return;
     const selected = item.id === state.selected;
     ctx.lineWidth = selected ? 3 : 2;
-    ctx.strokeStyle = item.imdb_id ? "#4cc27a" : "#e3a64a";
+    const colour = item.imdb_id ? "#4cc27a" : item.partial ? "#a99be0" : "#e3a64a";
+    ctx.strokeStyle = colour;
     ctx.setLineDash(item.imdb_id ? [] : [6, 4]);
-    ctx.strokeRect(b.x * w, b.y * h, b.w * w, b.h * h);
+    if (!inScreen() && item.sbox && hasScreen()) {
+      // On the photo, a tile placed on the screen is its true (slanted) outline.
+      const quad = sboxQuad(item.sbox, /** @type {[number, number][]} */ (state.screen));
+      ctx.beginPath();
+      quad.forEach(([x, y], k) => (k ? ctx.lineTo(x * w, y * h) : ctx.moveTo(x * w, y * h)));
+      ctx.closePath();
+      ctx.stroke();
+    } else ctx.strokeRect(b.x * w, b.y * h, b.w * w, b.h * h);
     ctx.setLineDash([]);
-    const text = `${i + 1}${item.title ? ` ${item.title}` : ""}`;
+    const text = `${i + 1}${item.partial ? " ◐" : ""}${item.title ? ` ${item.title}` : ""}`;
     ctx.font = "600 12px system-ui, sans-serif";
     const tw = ctx.measureText(text).width + 8;
-    ctx.fillStyle = item.imdb_id ? "#4cc27a" : "#e3a64a";
+    ctx.fillStyle = colour;
     ctx.fillRect(b.x * w, Math.max(0, b.y * h - 18), tw, 18);
     ctx.fillStyle = "#0b1d1e";
     ctx.fillText(text, b.x * w + 4, Math.max(13, b.y * h - 5));
@@ -160,6 +416,7 @@ function draw() {
     ctx.strokeRect(b.x * w, b.y * h, b.w * w, b.h * h);
     ctx.setLineDash([]);
   }
+  ctx.restore();
 }
 
 /** @param {number} x @param {number} y @param {string} color */
@@ -173,10 +430,108 @@ function dot(x, y, color) {
 function markDirty() {
   state.dirty = true;
   status("Unsaved changes", "dirty");
+  record();
+  scheduleSave();
+}
+
+// Autosave: a second after the last edit, so a refresh or a server restart loses nothing. While
+// the server is unreachable (restarting), keep retrying until the save goes through.
+const AUTOSAVE_MS = 1000;
+const RETRY_MS = 3000;
+let autosaveTimer = 0;
+
+function scheduleSave(delay = AUTOSAVE_MS) {
+  clearTimeout(autosaveTimer);
+  autosaveTimer = window.setTimeout(() => {
+    if (state.dirty) save();
+  }, delay);
+}
+
+// ------------------------------------------------------------------ undo / redo
+
+// Every edit calls markDirty() once it's done, so the history is a list of snapshots of the
+// photo's label, one per edit; `at` is the one on screen. Reset when another photo opens.
+const undoLog = { /** @type {string[]} */ snaps: [], at: -1, lastNotesEdit: 0 };
+
+function snapshot() {
+  return JSON.stringify({
+    items: state.items.map((it) => ({
+      id: it.id, box: it.box, sbox: it.sbox ?? null, imdb_id: it.imdb_id, title: it.title, meta: it.meta,
+      ocr: it.ocr, partial: !!it.partial, note: it.note ?? "",
+    })),
+    screen: state.screen,
+    screenSuggested: state.screenSuggested,
+    screenSource: state.screenSource,
+    service: /** @type {HTMLSelectElement} */ ($("#service")).value,
+    notes: /** @type {HTMLInputElement} */ ($("#notes")).value,
+  });
+}
+
+function resetHistory() {
+  undoLog.snaps = [snapshot()];
+  undoLog.at = 0;
+  showHistory();
+}
+
+/** A change that isn't an edit (a suggested screen arriving): fold it into the current step. */
+function rebase() {
+  undoLog.snaps[undoLog.at] = snapshot();
+}
+
+function record() {
+  const snap = snapshot();
+  if (snap === undoLog.snaps[undoLog.at]) return;
+  // Typing in Notes is one step, not one per keystroke.
+  const active = document.activeElement;
+  const typingNotes = active === $("#notes") || (active instanceof HTMLInputElement && !!active.dataset.item);
+  const now = Date.now();
+  if (typingNotes && undoLog.at > 0 && now - undoLog.lastNotesEdit < 1500) undoLog.snaps[undoLog.at] = snap;
+  else {
+    undoLog.snaps = undoLog.snaps.slice(0, undoLog.at + 1);
+    undoLog.snaps.push(snap);
+    if (undoLog.snaps.length > 200) undoLog.snaps.shift();
+    undoLog.at = undoLog.snaps.length - 1;
+  }
+  undoLog.lastNotesEdit = typingNotes ? now : 0;
+  showHistory();
+}
+
+/** @param {number} step -1 to undo, +1 to redo */
+function travel(step) {
+  const at = undoLog.at + step;
+  if (at < 0 || at >= undoLog.snaps.length) {
+    status(step < 0 ? "Nothing to undo" : "Nothing to redo");
+    return;
+  }
+  undoLog.at = at;
+  const s = JSON.parse(undoLog.snaps[at]);
+  state.items = s.items.map((/** @type {any} */ it) => ({ ...it, ocrLoading: false, results: [] }));
+  state.nextId = Math.max(state.nextId, ...state.items.map((it) => it.id + 1));
+  if (!state.items.some((it) => it.id === state.selected)) state.selected = null;
+  state.screen = s.screen;
+  state.screenSuggested = s.screenSuggested;
+  state.screenSource = s.screenSource;
+  /** @type {HTMLSelectElement} */ ($("#service")).value = s.service;
+  /** @type {HTMLInputElement} */ ($("#notes")).value = s.notes;
+  state.dirty = true;
+  scheduleSave();
+  status(step < 0 ? "Undone" : "Redone", "dirty");
+  showHistory();
+  renderMeta();
+  renderItems();
+  if (inScreen() && !hasScreen()) setSpace("photo");
+  else if (inScreen()) ensureScreenImg().then(() => setSpace("screen"));
+  else draw();
+}
+
+function showHistory() {
+  /** @type {HTMLButtonElement} */ ($("#undo")).disabled = undoLog.at <= 0;
+  /** @type {HTMLButtonElement} */ ($("#redo")).disabled = undoLog.at >= undoLog.snaps.length - 1;
 }
 
 /** @param {string} mode */
 function setMode(mode) {
+  if (mode === "screen" && inScreen()) setSpace("photo"); // corners are clicked on the photo
   state.mode = mode;
   document.querySelectorAll("[data-mode]").forEach((b) =>
     b.setAttribute("aria-pressed", String(/** @type {HTMLElement} */ (b).dataset.mode === mode)),
@@ -189,6 +544,11 @@ function setMode(mode) {
 function addItem(box, extra = {}) {
   /** @type {Item} */
   const item = { id: state.nextId++, box, imdb_id: null, title: null, meta: null, ocr: null, ocrLoading: false, results: [], ...extra };
+  if (hasScreen()) {
+    const screen = /** @type {[number, number][]} */ (state.screen);
+    if (item.sbox && !item.box) item.box = sboxToBox(item.sbox, screen);
+    else if (item.box && !item.sbox) item.sbox = boxToSbox(item.box, screen);
+  }
   state.items.push(item);
   return item;
 }
@@ -201,11 +561,32 @@ function select(id) {
   renderItems();
 }
 
+/** An IMDb title ID in text: a bare tt… ID or an imdb.com link. @param {string} text */
+function imdbIdIn(text) {
+  return /(?:^|imdb\.com\/(?:[a-z-]+\/)?title\/)(tt\d{7,9})(?:\b|\/|$)/i.exec(text.trim())?.[1]?.toLowerCase() ?? null;
+}
+
+/** The index's entry for an ID, or a stand-in for a title our index doesn't have.
+ * @param {string} id @param {string} name the name typed for the tile, if any */
+async function titleById(id, name) {
+  try {
+    const t = await api(`/api/titles/${enc(id)}`);
+    return /** @type {Suggestion} */ ({ ...t, similarity: 100, confident: false, source_text: id });
+  } catch {
+    return /** @type {any} */ ({
+      imdb_id: id, title: name || id, year: null, type: "?", rating: 0, votes: 0, similarity: 0,
+      confident: false, source_text: id, imdb_url: `https://www.imdb.com/title/${id}/`, notInIndex: true,
+    });
+  }
+}
+
 /** @param {Item} item @param {Suggestion} s */
 function assign(item, s) {
   item.imdb_id = s.imdb_id;
   item.title = s.title;
-  item.meta = { year: s.year, type: s.type, rating: s.rating, votes: s.votes, imdb_url: s.imdb_url };
+  item.meta = /** @type {any} */ (s).notInIndex
+    ? { notInIndex: true, imdb_url: s.imdb_url }
+    : { year: s.year, type: s.type, rating: s.rating, votes: s.votes, imdb_url: s.imdb_url };
   item.results = [];
   markDirty();
   draw();
@@ -228,7 +609,9 @@ async function runOcr(item) {
   item.ocrLoading = true;
   renderItems();
   try {
-    item.ocr = await api(`/api/images/${enc(current())}/ocr`, { method: "POST", body: JSON.stringify({ box: item.box }) });
+    // Read the tile from the flattened screen when it has a screen box: square-on, no neighbours.
+    const body = item.sbox && hasScreen() ? { box: item.box, screen: { corners: state.screen }, screen_box: item.sbox } : { box: item.box };
+    item.ocr = await api(`/api/images/${enc(current())}/ocr`, { method: "POST", body: JSON.stringify(body) });
     const top = item.ocr?.suggestions[0];
     if (!item.imdb_id && top?.confident) assign(item, top);
   } catch (err) {
@@ -243,6 +626,12 @@ async function runOcr(item) {
 
 canvas.addEventListener("mousedown", (e) => {
   if (!state.img) return;
+  if (state.spaceDown || e.button === 1) {
+    e.preventDefault();
+    state.drag = { kind: "pan", x: e.clientX, y: e.clientY, ox: state.view.ox, oy: state.view.oy };
+    canvas.classList.add("panning");
+    return;
+  }
   const p = toFrac(e);
   if (state.mode === "tile") {
     state.drag = { kind: "new", start: p, cur: p };
@@ -264,48 +653,63 @@ canvas.addEventListener("mousedown", (e) => {
     return;
   }
   // select mode: screen corner, selected box corner, box body, or nothing
-  const sc = state.screen?.length === 4 ? state.screen.findIndex(([x, y]) => pxDist(x, y, p.x, p.y) < 10) : -1;
+  const sc = state.screen?.length === 4 && !inScreen() ? state.screen.findIndex(([x, y]) => pxDist(x, y, p.x, p.y) < 10) : -1;
   if (sc >= 0) {
     state.drag = { kind: "screen-corner", i: sc };
     return;
   }
   const sel = state.items.find((it) => it.id === state.selected);
-  if (sel?.box) {
-    const ci = corners(sel.box).findIndex(([x, y]) => pxDist(x, y, p.x, p.y) < 10);
+  const selBox = sel && geo(sel);
+  if (sel && selBox) {
+    const ci = corners(selBox).findIndex(([x, y]) => pxDist(x, y, p.x, p.y) < 10);
     if (ci >= 0) {
-      const opposite = corners(sel.box)[(ci + 2) % 4];
+      const opposite = corners(selBox)[(ci + 2) % 4];
       state.drag = { kind: "resize", id: sel.id, anchor: opposite };
       return;
     }
   }
-  const hit = [...state.items].reverse().find((it) => it.box && inside(p, it.box));
-  if (hit?.box) {
+  const hit = [...state.items].reverse().find((it) => {
+    const b = geo(it);
+    return b && inside(p, b);
+  });
+  const hitBox = hit && geo(hit);
+  if (hit && hitBox) {
     select(hit.id);
-    state.drag = { kind: "move", id: hit.id, start: p, orig: { ...hit.box } };
+    state.drag = { kind: "move", id: hit.id, start: p, orig: { ...hitBox } };
     return;
   }
   select(null);
+  // Dragging empty space moves the photo around (when zoomed in).
+  state.drag = { kind: "pan", x: e.clientX, y: e.clientY, ox: state.view.ox, oy: state.view.oy };
+  canvas.classList.add("panning");
 });
 
 window.addEventListener("mousemove", (e) => {
   const d = state.drag;
   if (!d) return;
+  if (d.kind === "pan") {
+    state.view.ox = d.ox + e.clientX - d.x;
+    state.view.oy = d.oy + e.clientY - d.y;
+    clampView();
+    draw();
+    return;
+  }
   const p = toFrac(e);
   if (d.kind === "new") d.cur = p;
   else if (d.kind === "screen-corner" && state.screen) state.screen[d.i] = [round(p.x), round(p.y)];
   else {
     const item = state.items.find((it) => it.id === d.id);
-    if (!item?.box) return;
+    if (!item || !geo(item)) return;
     if (d.kind === "move") {
       const dx = p.x - d.start.x;
       const dy = p.y - d.start.y;
-      item.box = {
+      setGeo(item, {
         ...d.orig,
         x: round(clamp(Math.min(d.orig.x + dx, 1 - d.orig.w))),
         y: round(clamp(Math.min(d.orig.y + dy, 1 - d.orig.h))),
-      };
+      });
     } else if (d.kind === "resize") {
-      item.box = normBox({ x: d.anchor[0], y: d.anchor[1], w: p.x - d.anchor[0], h: p.y - d.anchor[1] });
+      setGeo(item, normBox({ x: d.anchor[0], y: d.anchor[1], w: p.x - d.anchor[0], h: p.y - d.anchor[1] }));
     }
     d.moved = true;
   }
@@ -316,10 +720,15 @@ window.addEventListener("mouseup", () => {
   const d = state.drag;
   state.drag = null;
   if (!d) return;
+  if (d.kind === "pan") {
+    canvas.classList.remove("panning");
+    return;
+  }
   if (d.kind === "new") {
     const box = normBox({ x: d.start.x, y: d.start.y, w: d.cur.x - d.start.x, h: d.cur.y - d.start.y });
     if (box.w > MIN_BOX && box.h > MIN_BOX) {
-      const item = addItem(box);
+      const item = addItem(null);
+      setGeo(item, box);
       markDirty();
       select(item.id);
       if (/** @type {HTMLInputElement} */ ($("#auto-ocr")).checked) runOcr(item);
@@ -328,6 +737,7 @@ window.addEventListener("mouseup", () => {
     state.screen = state.screen && orderCorners(state.screen);
     const wasSuggested = state.screenSuggested;
     state.screenSuggested = false;
+    syncToScreen(); // tiles stay where they are on the TV
     markDirty();
     renderMeta();
     draw();
@@ -339,6 +749,13 @@ window.addEventListener("mouseup", () => {
 });
 
 // ------------------------------------------------------------------ detection
+
+/** How much of `a` lies inside `b` (0-1). @param {Box} a @param {Box} b */
+function overlapOf(a, b) {
+  const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+  const iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  return (ix * iy) / Math.max(a.w * a.h, 1e-9);
+}
 
 /** IoU of two boxes. @param {Box} a @param {Box} b */
 function boxIou(a, b) {
@@ -366,14 +783,16 @@ async function suggestScreen(name) {
     state.screenSource = `${prior.from}${how}`;
   }
   state.screenSuggested = true;
+  rebase();
   renderMeta();
-  draw();
+  if (!(state.zoomToScreen && zoomToScreen())) draw();
   status(`Screen suggested from ${state.screenSource}: Enter to accept, or drag a corner`);
 }
 
 function acceptScreen() {
   if (!state.screenSuggested) return;
   state.screenSuggested = false;
+  syncToScreen();
   markDirty();
   renderMeta();
   draw();
@@ -383,6 +802,7 @@ function acceptScreen() {
 async function detectScreen() {
   const name = current();
   if (!name) return;
+  if (inScreen()) await setSpace("photo");
   status("Detecting the screen…");
   const prior = state.screen?.length === 4 ? { corners: state.screen } : null;
   const guess = await api(`/api/images/${enc(name)}/detect-screen`, { method: "POST", body: JSON.stringify({ prior }) });
@@ -394,13 +814,59 @@ async function detectScreen() {
   state.screen = guess.corners;
   state.screenSuggested = true;
   state.screenSource = "detection";
+  record(); // asked for with D, so undoable (it isn't saved until accepted)
   renderMeta();
   draw();
   status("Screen detected: Enter to accept, or drag a corner");
 }
 
-function afterScreenSet() {
-  if (/** @type {HTMLInputElement} */ ($("#auto-tiles")).checked) findTiles();
+async function afterScreenSet() {
+  const name = current();
+  syncToScreen();
+  if (state.preferScreen) await setSpace("screen");
+  else if (state.zoomToScreen) zoomToScreen();
+  if (current() !== name) return;
+  const seeded = await seedFromPrevious();
+  if (current() !== name) return;
+  if (/** @type {HTMLInputElement} */ ($("#auto-tiles")).checked) await findTiles();
+  if (seeded.length && /** @type {HTMLInputElement} */ ($("#auto-ocr")).checked) await ocrEach(seeded, name);
+}
+
+/** Copy the tiles (boxes and partial flags, not titles) of the photo the screen came from:
+ * photos taken in a row show the same screen layout, and screen boxes don't move with the
+ * camera. Only on a photo with no tiles yet. Returns the tiles added. */
+async function seedFromPrevious() {
+  const name = current();
+  if (!name || state.items.length || !hasScreen()) return [];
+  const prior = await api(`/api/images/${enc(name)}/prior-screen`);
+  if (!prior.from || current() !== name) return [];
+  const label = await api(`/api/images/${enc(prior.from)}/label`);
+  if (current() !== name || state.items.length) return [];
+  const theirScreen = label.screen?.corners;
+  /** @type {Item[]} */
+  const added = [];
+  for (const t of [...label.titles, ...label.unidentified]) {
+    // Older labels have only photo boxes: put them on that photo's screen first.
+    const sbox = t.screen_box ?? (t.box && theirScreen ? boxToSbox(t.box, theirScreen) : null);
+    if (sbox) added.push(addItem(null, { sbox, partial: !!t.partial }));
+  }
+  if (added.length) {
+    markDirty();
+    draw();
+    renderItems();
+    status(`Copied ${added.length} tile(s) from ${prior.from}: adjust or delete what changed`);
+  }
+  return added;
+}
+
+/** OCR tiles one by one (stops if the photo changes). @param {Item[]} items @param {string} name */
+async function ocrEach(items, name) {
+  for (const [i, item] of items.entries()) {
+    if (current() !== name) return;
+    status(`Reading tile ${i + 1}/${items.length}…`);
+    await runOcr(item);
+  }
+  if (current() === name) status(`Read ${items.length} tile(s)`);
 }
 
 async function findTiles() {
@@ -415,21 +881,36 @@ async function findTiles() {
   /** @type {Item[]} */
   const added = [];
   for (const t of tiles) {
-    if (state.items.some((it) => it.box && boxIou(it.box, t.box) >= 0.5)) continue;
-    added.push(addItem(t.box));
+    // Skip a found tile that is (mostly) one we already have, compared on the flat screen.
+    const covered = state.items.some((it) => {
+      const [a, b] = it.sbox && t.screen_box ? [it.sbox, t.screen_box] : [it.box, t.box];
+      return a && (boxIou(a, b) >= 0.5 || overlapOf(b, a) >= 0.6);
+    });
+    if (!covered) added.push(addItem(t.box, { sbox: t.screen_box ?? null, partial: !!t.partial }));
   }
   if (added.length) markDirty();
   draw();
   renderItems();
   status(`Found ${tiles.length} tile(s), added ${added.length} new`);
   if (/** @type {HTMLInputElement} */ ($("#auto-ocr")).checked) {
-    for (const [i, item] of added.entries()) {
-      if (current() !== name) return;
-      status(`Reading tile ${i + 1}/${added.length}…`);
-      await runOcr(item);
-    }
-    status(`Found ${tiles.length} tile(s), added ${added.length}; OCR done`);
+    await ocrEach(added, name);
+    if (current() === name) status(`Found ${tiles.length} tile(s), added ${added.length}; OCR done`);
   }
+}
+
+function toggleSpace() {
+  const target = inScreen() ? "photo" : "screen";
+  state.preferScreen = target === "screen"; // remembered for the next photos
+  setSpace(target);
+}
+
+function togglePartial() {
+  const item = state.items.find((it) => it.id === state.selected);
+  if (!item) return;
+  item.partial = !item.partial;
+  markDirty();
+  draw();
+  renderItems();
 }
 
 // ------------------------------------------------------------------ sidebar
@@ -457,7 +938,10 @@ function renderMeta() {
 /** One search result row; shows the alias when that's what matched. @param {Item} item @param {Suggestion} s */
 function resultRow(item, s) {
   const alias = s.matched_name && s.matched_name !== s.title.toLowerCase() ? ` · as "${s.matched_name}"` : "";
-  const li = el("li", { textContent: `${s.title} (${s.year ?? "?"}) · ${s.type} · IMDb ${s.rating}${alias}` });
+  const text = s.notInIndex
+    ? `${s.title} · ${s.imdb_id} · not in our index: use it anyway`
+    : `${s.title} (${s.year ?? "?"}) · ${s.type} · IMDb ${s.rating}${alias}`;
+  const li = el("li", { textContent: text });
   li.addEventListener("click", () => assign(item, s));
   return li;
 }
@@ -465,9 +949,12 @@ function resultRow(item, s) {
 /** @param {Item} item @param {number} i */
 function renderItem(item, i) {
   const fmtVotes = (/** @type {number} */ v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v));
-  const info = item.meta
-    ? `${item.meta.year ?? "?"} · ${item.meta.type} · IMDb ${item.meta.rating} (${fmtVotes(item.meta.votes)})`
-    : item.box ? "Unidentified tile" : "No box (draw one with B)";
+  const info = item.meta?.notInIndex
+    ? "Not in our title index (saved with its IMDb ID)"
+    : item.meta
+      ? `${item.meta.year ?? "?"} · ${item.meta.type} · IMDb ${item.meta.rating} (${fmtVotes(item.meta.votes)})`
+      : !item.box ? "No box (draw one with B)"
+        : item.note ? `Unidentified tile · note: "${item.note}"` : "Unidentified tile";
   const head = el("div", { className: "head" }, [
     el("span", { className: "num", textContent: `#${i + 1}` }),
     el("span", { className: "name", textContent: item.title ?? "Unidentified" }),
@@ -481,7 +968,21 @@ function renderItem(item, i) {
   const clear = el("button", { textContent: "Clear title", hidden: !item.imdb_id });
   clear.addEventListener("click", (e) => { e.stopPropagation(); unassign(item); });
 
-  const search = /** @type {HTMLInputElement} */ (el("input", { placeholder: "Search IMDb titles…", value: item.query ?? "" }));
+  const partialInput = /** @type {HTMLInputElement} */ (el("input", { type: "checkbox", checked: !!item.partial }));
+  partialInput.addEventListener("click", (e) => e.stopPropagation());
+  partialInput.addEventListener("change", () => {
+    item.partial = partialInput.checked;
+    markDirty();
+    draw();
+  });
+  const partialBox = el("label", { className: "check", title: "Cut off by the screen's edge (P)" }, [partialInput, " Partly visible"]);
+  partialBox.addEventListener("click", (e) => e.stopPropagation());
+
+  const search = /** @type {HTMLInputElement} */ (el("input", {
+    placeholder: "Search IMDb titles, or paste its IMDb link…",
+    title: "Not found? Paste the title's imdb.com link or tt… ID. Whatever you type is kept as the tile's note.",
+    value: item.query ?? "",
+  }));
   search.dataset.item = String(item.id);
   const results = el("ul", { className: "results", hidden: !item.results.length });
   item.results.forEach((s) => {
@@ -491,9 +992,21 @@ function renderItem(item, i) {
   search.addEventListener("input", () => {
     item.query = search.value; // kept across redraws
     clearTimeout(timer);
+    // A pasted link or ID: drop the name search's results at once, so a quick click can't pick one.
+    if (imdbIdIn(search.value) && item.results.length) {
+      item.results = [];
+      results.replaceChildren();
+      results.hidden = true;
+    }
     timer = window.setTimeout(async () => {
       const q = search.value.trim();
-      const found = q ? await api(`/api/search?q=${enc(q)}`) : [];
+      const id = imdbIdIn(q);
+      // A tile with no title keeps what you typed (the name, when our index doesn't have it).
+      if (!item.imdb_id && !id && q !== (item.note ?? "")) {
+        item.note = q;
+        markDirty();
+      }
+      const found = id ? [await titleById(id, item.note || "")] : q ? await api(`/api/search?q=${enc(q)}`) : [];
       if ((item.query ?? "").trim() !== q) return; // typed on since: a newer search is coming
       item.results = found;
       renderItems(); // this card may have been redrawn meanwhile; focus and caret are kept
@@ -507,7 +1020,7 @@ function renderItem(item, i) {
   const card = el("li", { className: `item${item.imdb_id ? " identified" : ""}${item.id === state.selected ? " selected" : ""}` }, [
     head,
     el("div", { className: "info", textContent: info }),
-    el("div", { className: "row" }, [ocrBtn, clear, el("span", { className: "grow" }), del]),
+    el("div", { className: "row" }, [ocrBtn, clear, el("span", { className: "grow" }), partialBox, del]),
     el("div", { className: "row" }, [search]),
     results,
   ]);
@@ -567,17 +1080,28 @@ function toLabel() {
     service: /** @type {HTMLSelectElement} */ ($("#service")).value,
     notes: /** @type {HTMLInputElement} */ ($("#notes")).value,
     screen: state.screen?.length === 4 && !state.screenSuggested ? { corners: state.screen } : null,
-    titles: state.items.filter((it) => it.imdb_id).map((it) => ({ imdb_id: it.imdb_id, title: it.title, box: it.box })),
-    unidentified: state.items.filter((it) => !it.imdb_id && it.box).map((it) => ({ box: it.box, note: "" })),
+    titles: state.items.filter((it) => it.imdb_id).map((it) => ({ imdb_id: it.imdb_id, title: it.title, box: it.box, partial: !!it.partial, screen_box: hasScreen() ? it.sbox ?? null : null })),
+    unidentified: state.items.filter((it) => !it.imdb_id && it.box).map((it) => ({ box: it.box, note: it.note ?? "", partial: !!it.partial, screen_box: hasScreen() ? it.sbox ?? null : null })),
   };
 }
 
-async function save() {
+// One save at a time: the save on changing photo and Cmd+S used to race on the server.
+let saving = Promise.resolve();
+
+function save() {
+  const run = saving.then(saveNow);
+  saving = run.catch(() => {});
+  return run;
+}
+
+async function saveNow() {
   const name = current();
   if (!name) return;
   try {
-    await api(`/api/images/${enc(name)}/label`, { method: "PUT", body: JSON.stringify(toLabel()) });
-    state.dirty = false;
+    const sent = JSON.stringify(toLabel());
+    await api(`/api/images/${enc(name)}/label`, { method: "PUT", body: sent });
+    // Edits made while the request was in flight are still unsaved.
+    state.dirty = current() === name && JSON.stringify(toLabel()) !== sent;
     const entry = state.images[state.index];
     entry.labelled = true;
     entry.titles = state.items.filter((it) => it.imdb_id).length;
@@ -586,13 +1110,16 @@ async function save() {
     renderImageList();
     status(`Saved ${name}`);
   } catch (err) {
-    status(`Save failed: ${err}`, "error");
+    const why = err instanceof TypeError ? "server unreachable, restarting?" : String(err);
+    status(`Not saved yet (${why}): retrying…`, "error");
+    if (current() === name) scheduleSave(RETRY_MS);
   }
 }
 
 /** @param {number} i */
 async function openImage(i) {
   if (i < 0 || i >= state.images.length) return;
+  clearTimeout(autosaveTimer); // saved right here instead
   if (state.dirty) await save();
   state.index = i;
   const name = current();
@@ -602,20 +1129,27 @@ async function openImage(i) {
   state.screen = label.screen?.corners ?? null;
   state.screenSuggested = false;
   state.screenSource = "";
-  for (const t of label.titles) addItem(t.box ?? null, { imdb_id: t.imdb_id, title: t.title });
-  for (const u of label.unidentified) addItem(u.box);
+  for (const t of label.titles) addItem(t.box ?? null, { imdb_id: t.imdb_id, title: t.title, partial: !!t.partial, sbox: t.screen_box ?? null });
+  for (const u of label.unidentified) addItem(u.box, { note: u.note ?? "", query: u.note ?? "", partial: !!u.partial, sbox: u.screen_box ?? null });
   /** @type {HTMLSelectElement} */ ($("#service")).value = state.services.includes(label.service) ? label.service : "other";
   /** @type {HTMLInputElement} */ ($("#notes")).value = label.notes ?? "";
   state.dirty = false;
+  resetHistory();
+
+  // A refresh or a fresh tab reopens this photo, not the first unlabelled one.
+  history.replaceState(null, "", `?image=${enc(name)}`);
+  localStorage.setItem(LAST_PHOTO_KEY, name);
 
   const img = new Image();
   img.src = `/api/images/${enc(name)}/file`;
   await img.decode();
-  state.img = img;
+  state.photoImg = img;
+  state.screenImg = null;
+  state.screenImgKey = "";
   $("#empty").hidden = true;
   renderImageList();
   renderMeta();
-  layout();
+  await setSpace(state.preferScreen && hasScreen() ? "screen" : "photo");
   renderItems();
   status(`${name}${label.updated_at ? ` · saved ${label.updated_at.slice(0, 16).replace("T", " ")}` : " · new"}`);
   if (!state.screen) suggestScreen(name);
@@ -624,7 +1158,11 @@ async function openImage(i) {
     api(`/api/titles/${enc(/** @type {string} */ (item.imdb_id))}`).then((t) => {
       item.meta = { year: t.year, type: t.type, rating: t.rating, votes: t.votes, imdb_url: t.imdb_url };
       renderItems();
-    }).catch(() => {});
+    }).catch(() => {
+      const id = /** @type {string} */ (item.imdb_id);
+      item.meta = { notInIndex: true, imdb_url: `https://www.imdb.com/title/${id}/` };
+      renderItems();
+    });
   }
 }
 
@@ -649,6 +1187,8 @@ function renderImageList() {
   $("#position").textContent = state.images.length ? `${state.index + 1} / ${state.images.length}` : "";
 }
 
+const LAST_PHOTO_KEY = "kibitz-annotator:last-photo";
+
 async function loadImages(preferName = "") {
   state.images = await api("/api/images");
   if (!state.images.length) {
@@ -657,7 +1197,8 @@ async function loadImages(preferName = "") {
     renderMeta();
     return;
   }
-  const preferred = state.images.findIndex((im) => im.name === preferName);
+  const wanted = preferName || localStorage.getItem(LAST_PHOTO_KEY) || "";
+  const preferred = state.images.findIndex((im) => im.name === wanted);
   const firstUnlabelled = state.images.findIndex((im) => !im.labelled);
   await openImage(preferred >= 0 ? preferred : Math.max(0, firstUnlabelled));
 }
@@ -670,6 +1211,8 @@ async function init() {
   /** @type {HTMLSelectElement} */ ($("#service")).replaceChildren(...info.services.map((s) => el("option", { value: s, textContent: s })));
   if (!info.index_titles) status("No title index: run `just build-index` for search and OCR", "error");
 
+  $("#undo").addEventListener("click", () => travel(-1));
+  $("#redo").addEventListener("click", () => travel(1));
   $("#service").addEventListener("change", markDirty);
   $("#notes").addEventListener("input", markDirty);
   $("#notes").addEventListener("keydown", (e) => e.stopPropagation());
@@ -684,6 +1227,7 @@ async function init() {
     await loadImages(r.imported[0] ?? current() ?? "");
   });
   $("#detect-screen").addEventListener("click", detectScreen);
+  $("#view-toggle").addEventListener("click", toggleSpace);
   $("#find-tiles").addEventListener("click", findTiles);
   $("#suggest").addEventListener("click", async () => {
     if (!current()) return;
@@ -708,18 +1252,52 @@ async function init() {
       save();
       return;
     }
-    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+    // Shortcuts pause only while typing: in a text box or a drop-down, not on a checkbox.
+    const t = e.target;
+    const typing =
+      (t instanceof HTMLInputElement && !["checkbox", "radio", "button"].includes(t.type)) ||
+      t instanceof HTMLSelectElement ||
+      t instanceof HTMLTextAreaElement;
     if (typing) return;
+    if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")) {
+      e.preventDefault();
+      travel(e.key.toLowerCase() === "y" || e.shiftKey ? 1 : -1);
+      return;
+    }
+    if (e.metaKey || e.ctrlKey) return; // leave other browser shortcuts alone
+    if (e.key === " ") {
+      e.preventDefault(); // hold Space and drag to pan
+      state.spaceDown = true;
+      canvas.classList.add("pan");
+      return;
+    }
     const key = e.key.toLowerCase();
+    const v = state.view;
+    if (key === "z") {
+      state.zoomToScreen = true; // also for the next photos, until 0
+      if (!zoomToScreen()) status("Will zoom to the screen once it's set (Q, D, or the suggestion)");
+      return;
+    }
+    if (key === "0") return fitPhoto();
+    if (key === "=" || key === "+") return zoomAt(1.4, v.cw / 2, v.ch / 2);
+    if (key === "-") return zoomAt(1 / 1.4, v.cw / 2, v.ch / 2);
     if (key === "v" || key === "escape") setMode("select");
     else if (key === "b") setMode("tile");
     else if (key === "q") setMode("screen");
     else if (key === "d") detectScreen();
     else if (key === "f") findTiles();
     else if (key === "enter") acceptScreen();
+    else if (key === "p") togglePartial();
+    else if (key === "s") toggleSpace();
     else if ((key === "delete" || key === "backspace") && state.selected != null) removeItem(state.selected);
     else if (key === "arrowleft") openImage(state.index - 1);
     else if (key === "arrowright") openImage(state.index + 1);
+  });
+  window.addEventListener("keyup", (e) => {
+    if (e.key === " ") {
+      state.spaceDown = false;
+      canvas.classList.remove("pan");
+    }
   });
   window.addEventListener("resize", layout);
   window.addEventListener("beforeunload", (e) => {

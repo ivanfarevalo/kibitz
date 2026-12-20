@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 import pytest
 from kibitz.domain.recognition import Box
-from scene import box_iou, make_scene
+from scene import SCREEN, _tile_rects, box_iou, make_scene
 
 from kibitz_annotator.detect import (
     TileGuess,
@@ -11,6 +11,7 @@ from kibitz_annotator.detect import (
     order_corners,
     quad_iou,
     reading_order,
+    rectify,
     track_screen,
 )
 
@@ -140,3 +141,51 @@ def test_track_screen_gives_up_on_a_different_room() -> None:
     before = room_photo(seed=1, screen_seed=10)
     elsewhere = room_photo(seed=2, screen_seed=10)
     assert track_screen(before, fractions(ROOM_SCREEN), elsewhere) is None
+
+
+def test_tiles_cut_by_the_screen_edge_are_marked_partial() -> None:
+    scene = make_scene()
+    assert not any(t.partial for t in detect_tiles(scene.jpeg, scene.screen))
+    # Pretend the screen ends 70% of the way down: the poster row is sliced by its bottom edge,
+    # like Netflix's next row peeking in.
+    tl, tr, br, bl = scene.screen
+    cut = 0.7
+    shorter = [
+        tl,
+        tr,
+        (tr[0] + cut * (br[0] - tr[0]), tr[1] + cut * (br[1] - tr[1])),
+        (tl[0] + cut * (bl[0] - tl[0]), tl[1] + cut * (bl[1] - tl[1])),
+    ]
+    tiles = detect_tiles(scene.jpeg, shorter)
+    assert [t.partial for t in tiles] == [False] * 5 + [True] * 6
+
+
+def test_screen_boxes_map_back_to_the_photo_boxes() -> None:
+    """A tile's screen box, sent through the screen's homography, lands on its photo box: the
+    mapping the UI uses to keep the two in step."""
+    scene = make_scene(0)
+    unit = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], np.float32)
+    homography = cv2.getPerspectiveTransform(unit, np.array(scene.screen, np.float32))
+    for tile in detect_tiles(scene.jpeg, scene.screen):
+        assert tile.screen_box is not None
+        s = tile.screen_box
+        quad = np.array([[[s.x, s.y], [s.x + s.w, s.y], [s.x + s.w, s.y + s.h], [s.x, s.y + s.h]]])
+        pts = cv2.perspectiveTransform(quad.astype(np.float32), homography)[0]
+        (x1, y1), (x2, y2) = pts.min(axis=0), pts.max(axis=0)
+        back = Box(x=float(x1), y=float(y1), w=float(x2 - x1), h=float(y2 - y1))
+        assert box_iou(back, tile.box) >= 0.9
+
+
+def test_rectify_flattens_the_screen_to_16_by_9() -> None:
+    """Flattened, the screen is its original 16:9 image again: each tile sits square-on at its
+    rectangle on the TV, with the dark gaps between tiles where they should be."""
+    scene = make_scene(0)
+    flat = cv2.imdecode(np.frombuffer(rectify(scene.jpeg, scene.screen), np.uint8), 1)
+    assert flat is not None
+    h, w = flat.shape[:2]
+    assert abs(w / h - 16 / 9) < 0.01
+    flat = cv2.resize(flat, SCREEN).astype(np.float32)
+    for x, y, tw, th in _tile_rects():
+        assert flat[y + th // 4, x + 3 * tw // 4].mean() > 70  # inside the tile, off the artwork
+        assert flat[y + th // 2, x + tw + 12].mean() < 45  # the gap to the next tile
+        assert flat[y - 10, x + tw // 2].mean() < 45  # just above the tile
