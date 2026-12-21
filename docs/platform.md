@@ -13,6 +13,7 @@ The rule: **a small always-on footprint, plus time-boxed experiments that are to
 Everything is created with Terraform so tearing down and recreating is one command.
 
 > Prices below are approximate and change; check the AWS pricing pages before relying on them.
+> Free tiers, other clouds and GPU platforms: [compute-options.md](compute-options.md).
 
 | Item | Rough cost | Approach |
 |---|---|---|
@@ -29,7 +30,8 @@ Guardrails (Stage 0, before anything is deployed):
 - AWS Budgets alerts at $10 (forecast) and $20 (actual), sent to email.
 - MFA on the root account; daily work through an IAM Identity Center (SSO) or admin user.
 - Every resource tagged `project=kibitz`; a `just aws-cost` recipe later.
-- New accounts may get AWS Free Tier credits; check what this account has.
+- New accounts may get AWS Free Tier credits; check what this account has (Free or Paid plan:
+  a Free plan account closes after 6 months unless upgraded; see [compute-options.md](compute-options.md)).
 
 ## Hosting path
 
