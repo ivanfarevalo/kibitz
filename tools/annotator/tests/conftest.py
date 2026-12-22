@@ -38,6 +38,12 @@ def _tsv(path: Path, rows: list[tuple[str, ...]]) -> None:
         f.writelines("\t".join(r) + "\n" for r in rows)
 
 
+@pytest.fixture(autouse=True)
+def _isolated_lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never touch the developer's real lab, even when `.env` sets LAB_DIR."""
+    monkeypatch.setenv("LAB_DIR", str(tmp_path / "isolated-lab"))
+
+
 @pytest.fixture(scope="session")
 def index_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
     root = tmp_path_factory.mktemp("index")
