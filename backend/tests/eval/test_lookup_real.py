@@ -1,6 +1,8 @@
 """Lookup accuracy and latency against the REAL title index (skipped if it isn't built).
 
-Run with `just eval-lookup` after `just build-index`. Precision is a hard rule (no wrong
+Run with `just eval-lookup` after `just build-index`. The index is the one the app uses
+(`DATA_DIR`, so worktrees share the main checkout's); `KIBITZ_EVAL_DB` overrides it, to compare
+candidate builds. Precision is a hard rule (no wrong
 match, ever); recall has a floor. Hard cases are kept on purpose: they show what to improve.
 """
 
@@ -12,11 +14,22 @@ from pathlib import Path
 import pytest
 
 from kibitz.adapters.sqlite_index import SqliteTitleIndex
+from kibitz.config import Settings
 from kibitz.domain.errors import NoConfidentMatchError
 from kibitz.domain.models import TitleKind
 from kibitz.services.lookup import LookupService
 
-DB = Path(os.environ.get("KIBITZ_EVAL_DB", Path(__file__).parents[2] / "data" / "imdb.db"))
+BACKEND = Path(__file__).parents[2]
+
+
+def _index_path() -> Path:
+    if override := os.environ.get("KIBITZ_EVAL_DB"):
+        return Path(override)
+    data_dir = Settings().data_dir.expanduser()
+    return (data_dir if data_dir.is_absolute() else BACKEND / data_dir) / "imdb.db"
+
+
+DB = _index_path()
 
 pytestmark = [
     pytest.mark.real_index,
