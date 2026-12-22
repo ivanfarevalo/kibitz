@@ -29,7 +29,9 @@ frames in `<lab>/data/screens/` (the lab lives outside git, at `LAB_DIR`): preci
 per service, a confidence sweep, latency and cost, with a JSON report in the experiment's
 `runs/` folder. The OCR baseline is `RapidOcrReader` → `keep_title_like` (drops UI text,
 durations, numbers) → lookup. The vision LLM is `ClaudeCliReader` (`claude -p`, development
-only, ADR 0008) → lookup.
+only, ADR 0008) → lookup; `claude-crop` first crops the photo to the TV with `ScreenCropReader`
+(`detect_screen`, OpenCV), which wraps any `TextReader` and maps boxes back to the photo
+([ADR 0010](decisions/0010-crop-to-the-screen-before-reading.md)).
 
 Inside the backend, dependencies point inward only:
 
@@ -45,7 +47,7 @@ main.py is the only module that picks concrete adapters.
 | `services/` | Use cases: `LookupService`, `TextLookupRecognizer`, `evaluate()` (later the scan pipeline) | Orchestrates domain + ports. Pyright strict. |
 | `domain/` | `normalize`, `matching`, `text_filter`, `recognition` and `evaluation` types and metrics, errors | No FastAPI, httpx, sqlite3, onnxruntime. Pyright strict. |
 | `ports.py` | Protocols: `TitleIndex`, `TextReader`, `Recognizer`, `LabeledDataset` (later `RatingsSource`) | Small, one or two methods each |
-| `adapters/` | `SqliteTitleIndex`, `FolderDataset`, `RapidOcrReader`, `ClaudeCliReader` (+ shared `claude_vision`), baseline recognizers (later Anthropic API reader, OMDb) | The only code that talks to the outside world |
+| `adapters/` | `SqliteTitleIndex`, `FolderDataset`, `RapidOcrReader`, `ClaudeCliReader` (+ shared `claude_vision`), `ScreenCropReader` + `screen_detect`, baseline recognizers (later Anthropic API reader, OMDb) | The only code that talks to the outside world |
 | `indexing/` | Batch job: IMDb datasets → `imdb.db` | Entry point like `main.py`; reuses `domain.normalize` |
 | `evaluation/` | CLI: score a recognizer, print and save the report | Entry point; its registry is the only place recognizers are wired |
 

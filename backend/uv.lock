@@ -254,7 +254,7 @@ wheels = [
 name = "kibitz"
 version = "0.1.0"
 source = { editable = "." }
-default-groups = ["dev", "ocr"]
+default-groups = ["dev", "ocr", "vision"]
 dependencies = [
     { name = "fastapi" },
     { name = "pydantic-settings" },
@@ -274,6 +274,11 @@ dev = [
 ocr = [
     { name = "onnxruntime" },
     { name = "rapidocr" },
+]
+vision = [
+    { name = "numpy" },
+    { name = "opencv-python-headless" },
+    { name = "pillow" },
 ]
 
 [package.metadata]
@@ -296,6 +301,11 @@ dev = [
 ocr = [
     { name = "onnxruntime", specifier = ">=1.32.0" },
     { name = "rapidocr", specifier = ">=3.10.1" },
+]
+vision = [
+    { name = "numpy", specifier = ">=2.5.5" },
+    { name = "opencv-python-headless", specifier = ">=5.1.0.95" },
+    { name = "pillow", specifier = ">=13.0.0" },
 ]
 
 [[package]]

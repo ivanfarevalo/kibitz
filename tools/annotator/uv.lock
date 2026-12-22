@@ -258,6 +258,11 @@ ocr = [
     { name = "onnxruntime", specifier = ">=1.32.0" },
     { name = "rapidocr", specifier = ">=3.10.1" },
 ]
+vision = [
+    { name = "numpy", specifier = ">=2.5.5" },
+    { name = "opencv-python-headless", specifier = ">=5.1.0.95" },
+    { name = "pillow", specifier = ">=13.0.0" },
+]
 
 [[package]]
 name = "kibitz-annotator"
