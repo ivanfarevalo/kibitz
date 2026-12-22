@@ -129,8 +129,9 @@ def test_cli_writes_runs_into_the_named_experiment(
     dataset_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     lab = tmp_path / "lab"
+    (lab / "data").mkdir(parents=True)
     (lab / "experiments" / "2026-12-21_x").mkdir(parents=True)
-    monkeypatch.setenv("KIBITZ_LAB_DIR", str(lab))
+    monkeypatch.setenv("LAB_DIR", str(lab))
     args = ["--recognizer", "oracle", "--dataset", str(dataset_dir)]
     assert main([*args, "--experiment", "2026-12-21_x"]) == 0
     assert len(list((lab / "experiments" / "2026-12-21_x" / "runs").glob("*_oracle.json"))) == 1
@@ -139,11 +140,29 @@ def test_cli_writes_runs_into_the_named_experiment(
 
 
 def test_cli_refuses_an_unknown_experiment(
-    dataset_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    dataset_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("KIBITZ_LAB_DIR", str(tmp_path))
+    (tmp_path / "data").mkdir()
+    monkeypatch.setenv("LAB_DIR", str(tmp_path))
     args = ["--recognizer", "oracle", "--dataset", str(dataset_dir), "--experiment", "nope"]
     assert main(args) == 1
+    assert "no experiment folder" in capsys.readouterr().err
+
+
+def test_cli_says_how_to_fix_a_missing_lab(
+    dataset_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("LAB_DIR", str(tmp_path / "nowhere"))
+    assert main(["--recognizer", "oracle", "--dataset", str(dataset_dir)]) == 1
+    assert "Set LAB_DIR in .env" in capsys.readouterr().err
+    out = tmp_path / "r.json"  # explicit paths need no lab
+    assert main(["--recognizer", "oracle", "--dataset", str(dataset_dir), "--out", str(out)]) == 0
 
 
 def test_cli_dataset_defaults_to_the_shared_lab(
@@ -152,7 +171,7 @@ def test_cli_dataset_defaults_to_the_shared_lab(
     lab = tmp_path / "lab"
     (lab / "data").mkdir(parents=True)
     (lab / "data" / "screens").symlink_to(dataset_dir)
-    monkeypatch.setenv("KIBITZ_LAB_DIR", str(lab))
+    monkeypatch.setenv("LAB_DIR", str(lab))
     out = tmp_path / "r.json"
     assert main(["--recognizer", "oracle", "--out", str(out)]) == 0
     assert json.loads(out.read_text())["meta"]["frames"] == 3

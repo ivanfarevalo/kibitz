@@ -8,7 +8,7 @@ import webbrowser
 from pathlib import Path
 
 import uvicorn
-from kibitz.evaluation.lab import inbox_dir, screens_dir
+from kibitz.evaluation.lab import LabNotFoundError, inbox_dir, require_lab, screens_dir
 
 from kibitz_annotator.app import Config, create_app
 from kibitz_annotator.images import import_inbox
@@ -19,13 +19,21 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="kibitz-annotator", description=__doc__)
-    # Default: the shared lab folder (KIBITZ_LAB_DIR), else lab/ in this checkout.
-    parser.add_argument("--screens", type=Path, default=screens_dir())
-    parser.add_argument("--inbox", type=Path, default=inbox_dir())
+    # Default: <lab>/data/..., the lab folder LAB_DIR points at (else lab/ in this checkout).
+    parser.add_argument("--screens", type=Path)
+    parser.add_argument("--inbox", type=Path)
     parser.add_argument("--index", type=Path, default=REPO_ROOT / "backend" / "data" / "imdb.db")
     parser.add_argument("--port", type=int, default=8010)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args(argv)
+    if args.screens is None or args.inbox is None:
+        try:
+            lab = require_lab()
+        except LabNotFoundError as exc:
+            print(f"error: {exc}")
+            return 1
+        args.screens = args.screens or screens_dir(lab)
+        args.inbox = args.inbox or inbox_dir(lab)
 
     args.inbox.mkdir(parents=True, exist_ok=True)
     result = import_inbox(args.inbox, args.screens)

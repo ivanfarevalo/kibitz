@@ -11,6 +11,12 @@ from kibitz.indexing.imdb import BuildConfig, build_index
 from kibitz.main import create_app
 
 
+@pytest.fixture(autouse=True)
+def _isolated_lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never touch the developer's real lab, even when `.env` sets LAB_DIR."""
+    monkeypatch.setenv("LAB_DIR", str(tmp_path / "isolated-lab"))
+
+
 @pytest.fixture(scope="session")
 def fixture_data_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A data dir holding an imdb.db built from the tiny fake dataset (built once per run)."""

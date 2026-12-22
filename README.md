@@ -17,8 +17,8 @@ AWS. Each experiment ends with numbers and a written decision.
 Requirements: [uv](https://docs.astral.sh/uv/), [just](https://github.com/casey/just), Docker.
 
 ```sh
-just setup              # Python deps + git hooks
-cp .env.example .env    # then edit
+cp .env.example .env    # then edit (DATA_DIR, LAB_DIR for the lab)
+just setup              # Python deps, git hooks, .env linked into worktrees
 just dev                # http://localhost:8000/api/v1/health, docs at /docs
 just ci                 # lint, types, tests, image build: same as CI
 ```

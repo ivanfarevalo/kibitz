@@ -25,10 +25,11 @@ flowchart LR
 every strategy is a `Recognizer` (frame → titles with confidence, box, cost). Text-based ones
 (OCR, vision LLMs) implement `TextReader` and are joined to the lookup by
 `TextLookupRecognizer`. `python -m kibitz.evaluation` scores any recognizer on the labelled
-frames in `<lab>/data/screens/`: precision, recall, per service, a confidence sweep, latency and
-cost, with a JSON report in the experiment's `runs/` folder (the lab lives outside git, `KIBITZ_LAB_DIR`). The OCR baseline is
-`RapidOcrReader` → `keep_title_like` (drops UI text, durations, numbers) → lookup. The vision
-LLM is `ClaudeCliReader` (`claude -p`, development only, ADR 0008) → lookup.
+frames in `<lab>/data/screens/` (the lab lives outside git, at `LAB_DIR`): precision, recall,
+per service, a confidence sweep, latency and cost, with a JSON report in the experiment's
+`runs/` folder. The OCR baseline is `RapidOcrReader` → `keep_title_like` (drops UI text,
+durations, numbers) → lookup. The vision LLM is `ClaudeCliReader` (`claude -p`, development
+only, ADR 0008) → lookup.
 
 Inside the backend, dependencies point inward only:
 

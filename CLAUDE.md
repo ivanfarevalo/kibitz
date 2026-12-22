@@ -10,7 +10,7 @@ serving: see `docs/vision.md`. Current stage and checklists: `docs/roadmap.md`.
   `api/` → `services/` → `domain/`; adapters implement Protocols in `ports.py`;
   `main.py` (`create_app`) is the only place that picks concrete adapters.
 - `domain/` is pure: never import FastAPI, httpx, sqlite3, onnxruntime or other I/O there.
-- Lab data and experiments (Stage 1) live outside git, in the folder `KIBITZ_LAB_DIR` points at
+- Lab data and experiments (Stage 1) live outside git, in the folder `LAB_DIR` (`.env`) points at
   (`data/screens/<service>/`, `experiments/<date>_<name>/`; unset: `lab/`, gitignored). `lab/README.md`
   documents the layout and label format.
 - `tools/annotator/`: dev-only labelling tool (own uv project; imports `kibitz` by path). Never

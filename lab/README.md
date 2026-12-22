@@ -1,8 +1,9 @@
 # Recognition lab
 
 **Where the data lives:** photos, labels and experiments are outside git, in the folder
-`KIBITZ_LAB_DIR` points at (set it in your shell profile so every worktree shares it). Unset, it's
-this `lab/` folder, ignored by git. Layout:
+`LAB_DIR` in `.env` points at. `just setup` links `.env` into every git worktree (and a
+post-checkout hook does it for new ones), so all checkouts share one lab. Unset, it's this `lab/`
+folder, ignored by git. The tools stop with an error if the lab has no `data/` folder. Layout:
 
 ```
 <lab>/data/screens/<service>/   labelled photos + JSON sidecars

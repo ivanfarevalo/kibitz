@@ -25,7 +25,7 @@ data/
 *.pt
 *.safetensors
 
-# Recognition lab: photos, labels and experiments live outside git (KIBITZ_LAB_DIR; later: S3)
+# Recognition lab: photos, labels and experiments live outside git (LAB_DIR; later: S3)
 lab/data/
 lab/experiments/
 lab/runs/

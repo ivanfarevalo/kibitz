@@ -12,8 +12,9 @@ just build-index   # once: the title index powers search and OCR suggestions
 just annotate      # imports <lab>/data/inbox, opens http://127.0.0.1:8010
 ```
 
-`<lab>` is the shared lab folder `KIBITZ_LAB_DIR` points at (set it in your shell profile, so
-every worktree labels the same photos); unset, it's `lab/` in this checkout. See
+`<lab>` is the lab folder `LAB_DIR` in `.env` points at (`just setup` links `.env` into every
+git worktree, so they all label the same photos); unset, it's `lab/` in this checkout. With no
+lab data there, the annotator stops with an error rather than starting an empty lab. See
 [lab/README.md](../../lab/README.md).
 
 1. **Add photos:** drop phone photos (HEIC or JPEG) into `<lab>/data/inbox/`, in a folder per
@@ -64,7 +65,7 @@ every worktree labels the same photos); unset, it's `lab/` in this checkout. See
    <kbd>→</kbd>) saves automatically. <kbd>V</kbd> selects, moves and resizes;
    <kbd>Delete</kbd> removes the selected box. Open a specific photo with `/?image=NAME`.
 
-Pixel data stays on your machine: the server binds to 127.0.0.1 and the lab folder (`KIBITZ_LAB_DIR`, else `lab/`) is outside git.
+Pixel data stays on your machine: the server binds to 127.0.0.1 and the lab folder (`LAB_DIR`, else `lab/`) is outside git.
 
 ## Label format (schema v2)
 

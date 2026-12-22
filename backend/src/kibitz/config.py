@@ -7,6 +7,7 @@ environment, and production injects real environment variables. One source, no s
 from enum import StrEnum
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,6 +30,14 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     # Claude model for the vision recognizer (evaluation only, for now).
     vision_model: str = "claude-opus-5-5"
+    # Recognition lab (photos, labels, experiment runs), outside git and shared by every
+    # checkout; dev and evaluation only. Unset: lab/ in the checkout (kibitz.evaluation.lab).
+    lab_dir: Path | None = None
+
+    @field_validator("lab_dir", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @property
     def is_prod(self) -> bool:
