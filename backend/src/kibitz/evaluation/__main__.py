@@ -1,7 +1,8 @@
-"""CLI: python -m kibitz.evaluation --recognizer NAME [--dataset DIR] [--out FILE]
+"""CLI: python -m kibitz.evaluation --recognizer NAME [--dataset DIR] [--experiment NAME]
 
 Scores a recognizer over labelled frames (format: lab/README.md), prints a summary and
-writes the full report as JSON (default: lab/runs/, which is gitignored).
+writes the full report as JSON to the experiment's `runs/` folder in the lab (`LAB_DIR`;
+`experiments/scratch/` when no experiment is named).
 """
 
 import argparse
@@ -18,6 +19,13 @@ from kibitz.adapters.folder_dataset import DatasetError, FolderDataset
 from kibitz.adapters.sqlite_index import SqliteTitleIndex
 from kibitz.config import Settings
 from kibitz.domain.text_filter import keep_title_like
+from kibitz.evaluation.lab import (
+    SCRATCH,
+    LabNotFoundError,
+    experiment_dir,
+    require_lab,
+    screens_dir,
+)
 from kibitz.evaluation.report import build_report, format_text
 from kibitz.ports import Recognizer
 from kibitz.services.evaluation import evaluate
@@ -89,37 +97,55 @@ def _git_sha() -> str:
         return Settings().git_sha
 
 
+def _runs_dir(experiment: str | None) -> Path:
+    """`<lab>/experiments/<name>/runs`; the experiment folder must exist (scratch is made)."""
+    folder = experiment_dir(require_lab(), experiment)
+    if experiment not in (None, SCRATCH) and not folder.is_dir():
+        raise LabNotFoundError(f"no experiment folder {folder}")
+    return folder / "runs"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m kibitz.evaluation", description="Score a recognizer on labelled frames."
     )
     parser.add_argument("--recognizer", choices=sorted(RECOGNIZERS), required=True)
-    parser.add_argument("--dataset", type=Path, default=REPO_ROOT / "lab" / "data" / "screens")
     parser.add_argument(
-        "--out", type=Path, help="report JSON (default: lab/runs/<time>_<name>.json)"
+        "--dataset", type=Path, help="labelled frames (default: <lab>/data/screens)"
+    )
+    parser.add_argument(
+        "--experiment",
+        help="experiment folder in the lab (e.g. 2026-12-19_netflix-recognition); default: scratch",
+    )
+    parser.add_argument(
+        "--out", type=Path, help="report JSON (default: <experiment>/runs/<time>_<name>.json)"
     )
     args = parser.parse_args(argv)
 
     try:
-        dataset = FolderDataset(args.dataset)
+        dataset_root = args.dataset or screens_dir(require_lab())
+        dataset = FolderDataset(dataset_root)
+        if dataset.validate() == 0:
+            print(
+                f"error: no labelled frames in {dataset_root} (see lab/README.md)", file=sys.stderr
+            )
+            return 1
         recognizer = RECOGNIZERS[args.recognizer](dataset)
+        out_dir = None if args.out else _runs_dir(args.experiment)
         outcomes = evaluate(recognizer, dataset)
-    except (DatasetError, SetupError) as exc:
+    except (LabNotFoundError, DatasetError, SetupError) as exc:
         print(f"error: {exc}", file=sys.stderr)
-        return 1
-    if not outcomes:
-        print(f"error: no labelled frames in {args.dataset} (see lab/README.md)", file=sys.stderr)
         return 1
 
     report = build_report(
         recognizer=recognizer.name,
-        dataset=str(args.dataset),
+        dataset=str(dataset_root),
         outcomes=outcomes,
         unlabelled=[p.relative_to(dataset.root).as_posix() for p in dataset.unlabelled()],
         git_sha=_git_sha(),
     )
     stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H%M%SZ")
-    out = args.out or REPO_ROOT / "lab" / "runs" / f"{stamp}_{recognizer.name}.json"
+    out = args.out or (out_dir or Path()) / f"{stamp}_{recognizer.name}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2) + "\n")
     print(format_text(report))

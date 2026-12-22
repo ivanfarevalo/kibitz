@@ -5,11 +5,12 @@ set dotenv-load := true
 default:
     @just --list
 
-# First-time setup: Python deps and git hooks
+# First-time setup: Python deps, git hooks, and .env linked into existing worktrees
 setup:
     cd backend && uv sync
     cd tools/annotator && uv sync
-    uvx pre-commit install --install-hooks --hook-type pre-commit --hook-type pre-push
+    uvx pre-commit install --install-hooks --hook-type pre-commit --hook-type pre-push --hook-type post-checkout
+    scripts/link-env.sh --all
 
 # API with auto-reload on http://localhost:8000 (docs at /docs)
 dev:
@@ -27,7 +28,7 @@ build-index *args:
 eval-lookup:
     cd backend && uv run pytest -m real_index -s -q
 
-# Label TV photos: imports lab/data/inbox, then serves the annotator on http://127.0.0.1:8010
+# Label TV photos: imports <lab>/data/inbox, then serves the annotator on http://127.0.0.1:8010
 annotate *args:
     cd tools/annotator && uv run kibitz-annotator {{args}}
 
@@ -35,7 +36,8 @@ annotate *args:
 check-annotator:
     cd tools/annotator && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q
 
-# Score a recognizer on lab/data/screens; report JSON goes to lab/runs/ (oracle/null check the harness)
+# Score a recognizer on <lab>/data/screens; report JSON goes to <lab>/experiments/<--experiment or scratch>/runs/
+# (<lab> is LAB_DIR from .env, else lab/; oracle/null check the harness)
 eval-recognizer name *args:
     cd backend && uv run python -m kibitz.evaluation --recognizer {{name}} {{args}}
 

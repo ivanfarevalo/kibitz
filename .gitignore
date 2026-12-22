@@ -25,8 +25,9 @@ data/
 *.pt
 *.safetensors
 
-# Recognition lab: raw photos/clips live outside git (later: S3)
+# Recognition lab: photos, labels and experiments live outside git (LAB_DIR; later: S3)
 lab/data/
+lab/experiments/
 lab/runs/
 
 # Terraform (later)

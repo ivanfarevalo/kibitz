@@ -1,5 +1,21 @@
 # Recognition lab
 
+**Where the data lives:** photos, labels and experiments are outside git, in the folder
+`LAB_DIR` in `.env` points at. `just setup` links `.env` into every git worktree (and a
+post-checkout hook does it for new ones), so all checkouts share one lab. Unset, it's this `lab/`
+folder, ignored by git. The tools stop with an error if the lab has no `data/` folder. Layout:
+
+```
+<lab>/data/screens/<service>/   labelled photos + JSON sidecars
+<lab>/data/inbox/               photos waiting to be imported
+<lab>/data/label-backups/       label copies made before bulk edits
+<lab>/experiments/<date>_<name>/  src/, runs/, results/, report/, notes/, PLAN.md, README.md
+<lab>/experiments/scratch/runs/ runs that belong to no experiment
+```
+
+Each experiment saves the labels its numbers came from in its `results/`. Public summaries go in
+[docs/experiments/](../docs/experiments/).
+
 Experiments for Stage 1: which way of recognising titles on a TV actually works? Lab code may be
 rough and can use heavy dependencies (torch, model SDKs); it gets its own `pyproject.toml` when
 the first experiment lands, so the app image stays lean. Winning approaches graduate into
@@ -25,7 +41,8 @@ runs offline. On 3 synthetic frames (flat rendered text, 2026-12-10) it found 10
 0 wrong at ~0.5 s per frame. Real TV photos are the real test.
 
 Each run prints precision, recall, wrong and missed titles (overall and per service), a
-confidence-threshold sweep, latency and cost, and saves a full JSON report to `lab/runs/`.
+confidence-threshold sweep, latency and cost, and saves a full JSON report to
+`<lab>/experiments/<name>/runs/` (`--experiment NAME`; default `scratch`).
 Review the listed wrong matches: some will be real titles the label forgot, so fix the label.
 New recognizers (an Anthropic API reader next) are added to the registry in
 `backend/src/kibitz/evaluation/__main__.py` as their adapters land.
@@ -36,11 +53,11 @@ New recognizers (an Anthropic API reader next) are added to the registry in
 Label with the annotator ([tools/annotator](../tools/annotator/README.md), ADR 0007):
 
 ```sh
-just annotate   # drop phone photos into lab/data/inbox/ first; opens http://127.0.0.1:8010
+just annotate   # drop phone photos into <lab>/data/inbox/ first; opens http://127.0.0.1:8010
 ```
 
 It imports photos (HEIC/JPEG → upright JPEG, metadata and GPS stripped) into
-`lab/data/screens/` and writes one JSON label next to each, both gitignored:
+`<lab>/data/screens/` and writes one JSON label next to each:
 
 ```json
 {

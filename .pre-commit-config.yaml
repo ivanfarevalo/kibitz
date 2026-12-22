@@ -1,5 +1,6 @@
-# Fast checks on every commit; type checking on push. Install with `just setup`.
-default_install_hook_types: [pre-commit, pre-push]
+# Fast checks on every commit; type checking on push; .env linked into new worktrees on
+# checkout. Install with `just setup`.
+default_install_hook_types: [pre-commit, pre-push, post-checkout]
 default_stages: [pre-commit]
 # Archived docs stay verbatim.
 exclude: ^docs/archive/
@@ -52,3 +53,11 @@ repos:
         types: [python]
         pass_filenames: false
         stages: [pre-push]
+      # Also runs after `git worktree add`: links the main checkout's .env (LAB_DIR, DATA_DIR).
+      - id: link-env
+        name: link .env into worktrees
+        entry: scripts/link-env.sh
+        language: script
+        stages: [post-checkout]
+        always_run: true
+        pass_filenames: false

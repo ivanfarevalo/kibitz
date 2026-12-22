@@ -9,15 +9,20 @@ lookup, OCR adapter and text filter directly (`kibitz` is a path dependency).
 
 ```sh
 just build-index   # once: the title index powers search and OCR suggestions
-just annotate      # imports lab/data/inbox, opens http://127.0.0.1:8010
+just annotate      # imports <lab>/data/inbox, opens http://127.0.0.1:8010
 ```
 
-1. **Add photos:** drop phone photos (HEIC or JPEG) into `lab/data/inbox/`, in a folder per
+`<lab>` is the lab folder `LAB_DIR` in `.env` points at (`just setup` links `.env` into every
+git worktree, so they all label the same photos); unset, it's `lab/` in this checkout. With no
+lab data there, the annotator stops with an error rather than starting an empty lab. See
+[lab/README.md](../../lab/README.md).
+
+1. **Add photos:** drop phone photos (HEIC or JPEG) into `<lab>/data/inbox/`, in a folder per
    service if you like (`inbox/netflix/`), and click **Import inbox** (also runs on start). Each
    becomes an upright JPEG with no metadata (EXIF rotation applied; GPS and everything else
    stripped), at most 4096 px on the long edge (a TV across the room is small in the frame),
-   named by the date taken, in the same folder under `lab/data/screens/`
-   (`screens/netflix/2026-12-10-001.jpg`). Originals move to `lab/data/inbox/imported/`; nothing
+   named by the date taken, in the same folder under `<lab>/data/screens/`
+   (`screens/netflix/2026-12-10-001.jpg`). Originals move to `<lab>/data/inbox/imported/`; nothing
    is deleted. The picker groups photos by folder, and a photo in a service's folder starts with
    that service.
 2. **Screen:** a photo without one is pre-filled (dashed) from the nearest photo that has one
@@ -60,7 +65,7 @@ just annotate      # imports lab/data/inbox, opens http://127.0.0.1:8010
    <kbd>→</kbd>) saves automatically. <kbd>V</kbd> selects, moves and resizes;
    <kbd>Delete</kbd> removes the selected box. Open a specific photo with `/?image=NAME`.
 
-Pixel data stays on your machine: the server binds to 127.0.0.1 and `lab/data/` is gitignored.
+Pixel data stays on your machine: the server binds to 127.0.0.1 and the lab folder (`LAB_DIR`, else `lab/`) is outside git.
 
 ## Label format (schema v2)
 

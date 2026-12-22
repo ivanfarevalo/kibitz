@@ -1,7 +1,7 @@
 """LabeledDataset over a folder of frames with JSON sidecar labels (format: lab/README.md).
 
-lab/data/screens/netflix/2026-12-01-001.jpg
-lab/data/screens/netflix/2026-12-01-001.json
+<lab>/data/screens/netflix/2026-12-01-001.jpg
+<lab>/data/screens/netflix/2026-12-01-001.json
   {"service": "netflix", "device": "iphone", "notes": "...",
    "titles": [{"imdb_id": "tt0903747", "title": "Breaking Bad"}]}
 
@@ -77,6 +77,12 @@ class FolderDataset:
     def unlabelled(self) -> list[Path]:
         """Images without a label: skipped by `samples()`, reported so they aren't forgotten."""
         return [p for p in self.images() if not p.with_suffix(".json").is_file()]
+
+    def validate(self) -> int:
+        """Parse every label without reading images; the number of labelled frames. Lets a
+        long (possibly paid) run fail on a broken label before it starts."""
+        labels = [p.with_suffix(".json") for p in self.images()]
+        return len([parse_label(label) for label in labels if label.is_file()])
 
     def samples(self) -> Iterator[tuple[LabeledSample, bytes]]:
         for image in self.images():
