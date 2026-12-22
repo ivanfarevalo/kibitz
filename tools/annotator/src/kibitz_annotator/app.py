@@ -22,8 +22,8 @@ STATIC = Path(__file__).parent / "static"
 
 @dataclass(frozen=True, slots=True)
 class Config:
-    screens: Path  # labelled photos + sidecars (lab/data/screens)
-    inbox: Path  # raw phone photos to import (lab/data/inbox)
+    screens: Path  # labelled photos + sidecars (<lab>/data/screens)
+    inbox: Path  # raw phone photos to import (<lab>/data/inbox)
     index_path: Path  # the title index (backend/data/imdb.db)
 
 

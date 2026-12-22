@@ -1,7 +1,7 @@
 """LabeledDataset over a folder of frames with JSON sidecar labels (format: lab/README.md).
 
-lab/data/screens/netflix/2026-12-01-001.jpg
-lab/data/screens/netflix/2026-12-01-001.json
+<lab>/data/screens/netflix/2026-12-01-001.jpg
+<lab>/data/screens/netflix/2026-12-01-001.json
   {"service": "netflix", "device": "iphone", "notes": "...",
    "titles": [{"imdb_id": "tt0903747", "title": "Breaking Bad"}]}
 

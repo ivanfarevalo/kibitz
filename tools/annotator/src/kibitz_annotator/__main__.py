@@ -8,6 +8,7 @@ import webbrowser
 from pathlib import Path
 
 import uvicorn
+from kibitz.evaluation.lab import inbox_dir, screens_dir
 
 from kibitz_annotator.app import Config, create_app
 from kibitz_annotator.images import import_inbox
@@ -18,8 +19,9 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="kibitz-annotator", description=__doc__)
-    parser.add_argument("--screens", type=Path, default=REPO_ROOT / "lab" / "data" / "screens")
-    parser.add_argument("--inbox", type=Path, default=REPO_ROOT / "lab" / "data" / "inbox")
+    # Default: the shared lab folder (KIBITZ_LAB_DIR), else lab/ in this checkout.
+    parser.add_argument("--screens", type=Path, default=screens_dir())
+    parser.add_argument("--inbox", type=Path, default=inbox_dir())
     parser.add_argument("--index", type=Path, default=REPO_ROOT / "backend" / "data" / "imdb.db")
     parser.add_argument("--port", type=int, default=8010)
     parser.add_argument("--no-browser", action="store_true")

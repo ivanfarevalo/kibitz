@@ -1,7 +1,8 @@
-"""CLI: python -m kibitz.evaluation --recognizer NAME [--dataset DIR] [--out FILE]
+"""CLI: python -m kibitz.evaluation --recognizer NAME [--dataset DIR] [--experiment NAME]
 
 Scores a recognizer over labelled frames (format: lab/README.md), prints a summary and
-writes the full report as JSON (default: lab/runs/, which is gitignored).
+writes the full report as JSON to the experiment's `runs/` folder in the lab (`KIBITZ_LAB_DIR`;
+`experiments/scratch/` when no experiment is named).
 """
 
 import argparse
@@ -18,6 +19,7 @@ from kibitz.adapters.folder_dataset import DatasetError, FolderDataset
 from kibitz.adapters.sqlite_index import SqliteTitleIndex
 from kibitz.config import Settings
 from kibitz.domain.text_filter import keep_title_like
+from kibitz.evaluation.lab import SCRATCH, experiment_dir, screens_dir
 from kibitz.evaluation.report import build_report, format_text
 from kibitz.ports import Recognizer
 from kibitz.services.evaluation import evaluate
@@ -94,11 +96,20 @@ def main(argv: list[str] | None = None) -> int:
         prog="python -m kibitz.evaluation", description="Score a recognizer on labelled frames."
     )
     parser.add_argument("--recognizer", choices=sorted(RECOGNIZERS), required=True)
-    parser.add_argument("--dataset", type=Path, default=REPO_ROOT / "lab" / "data" / "screens")
+    parser.add_argument("--dataset", type=Path, default=screens_dir())
     parser.add_argument(
-        "--out", type=Path, help="report JSON (default: lab/runs/<time>_<name>.json)"
+        "--experiment",
+        help="experiment folder in the lab (e.g. 2026-12-19_netflix-recognition); default: scratch",
+    )
+    parser.add_argument(
+        "--out", type=Path, help="report JSON (default: <experiment>/runs/<time>_<name>.json)"
     )
     args = parser.parse_args(argv)
+
+    experiment = experiment_dir(args.experiment)
+    if args.out is None and args.experiment not in (None, SCRATCH) and not experiment.is_dir():
+        print(f"error: no experiment folder {experiment}", file=sys.stderr)
+        return 1
 
     try:
         dataset = FolderDataset(args.dataset)
@@ -119,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
         git_sha=_git_sha(),
     )
     stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H%M%SZ")
-    out = args.out or REPO_ROOT / "lab" / "runs" / f"{stamp}_{recognizer.name}.json"
+    out = args.out or experiment / "runs" / f"{stamp}_{recognizer.name}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2) + "\n")
     print(format_text(report))
