@@ -28,6 +28,7 @@ just eval-recognizer oracle   # sanity check: must score precision 100%, recall 
 just eval-recognizer null     # sanity check: recall 0%, precision n/a
 just eval-recognizer rapidocr # OCR baseline: RapidOCR (CPU) -> UI-text filter -> title lookup
 just eval-recognizer claude-cli  # Claude reads the titles (claude -p, your subscription) -> lookup
+just eval-recognizer claude-crop # the same on the photo cropped to the TV (ADR 0010)
 ```
 
 `claude-cli` needs the Claude Code CLI signed in to your subscription; it's for development only
@@ -35,6 +36,9 @@ just eval-recognizer claude-cli  # Claude reads the titles (claude -p, your subs
 API-equivalent cost, not a charge on a subscription. On the same 3 synthetic frames, all found
 10/10 titles with 0 wrong: RapidOCR ~0.5 s and free; Opus 5.5 ~6.8 s and ~$0.023 per frame;
 Haiku 5.5 (`VISION_MODEL=claude-haiku-5-5`) ~4.4 s and ~$0.0008 per frame.
+`claude-crop` crops the photo to the TV first (OpenCV screen detection, whole photo if none
+found): on 75 Netflix photos, Haiku 88.3% recall / 95.2% precision vs 83.2% / 93.4% on the
+whole photo, ~$0.0014 per photo ([write-up](../docs/experiments/2026-12-22-crop-to-the-tv.md)).
 
 `rapidocr` needs the title index (`just build-index`); its models ship with the package, so it
 runs offline. On 3 synthetic frames (flat rendered text, 2026-12-10) it found 10/10 titles with

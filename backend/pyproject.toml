@@ -28,12 +28,18 @@ ocr = [
     "onnxruntime>=1.32.0",
     "rapidocr>=3.10.1",
 ]
+vision = [
+    "numpy>=2.5.5",
+    "opencv-python-headless>=5.1.0.95",
+    "pillow>=13.0.0",
+]
 
 # ---------------------------------------------------------------- uv
 [tool.uv]
-# dev and ocr install by default for development and CI. The production image uses
-# --no-default-groups, so the ~180 MB OCR stack stays out of it until the API needs OCR.
-default-groups = ["dev", "ocr"]
+# dev, ocr and vision install by default for development and CI. The production image uses
+# --no-default-groups, so the ~180 MB OCR stack and the image tools (screen detection and
+# cropping for the lab's recognizers) stay out of it until the API needs them.
+default-groups = ["dev", "ocr", "vision"]
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]

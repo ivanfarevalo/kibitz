@@ -27,7 +27,7 @@ from kibitz.evaluation.lab import (
     screens_dir,
 )
 from kibitz.evaluation.report import build_report, format_text
-from kibitz.ports import Recognizer
+from kibitz.ports import Recognizer, TextReader
 from kibitz.services.evaluation import evaluate
 from kibitz.services.lookup import LookupService
 from kibitz.services.recognition import TextLookupRecognizer
@@ -60,10 +60,11 @@ def _rapidocr(_dataset: FolderDataset) -> Recognizer:
     return TextLookupRecognizer("rapidocr+lookup", reader, lookup, region_filter=keep_title_like)
 
 
-def _claude_cli(_dataset: FolderDataset) -> Recognizer:
+def _claude_cli(_dataset: FolderDataset, crop: bool = False) -> Recognizer:
     """Claude reads the titles via `claude -p` on your subscription (development only).
 
     No UI-text filter: Claude is asked for titles only, and the filter would drop number titles.
+    With `crop`, the photo is first cropped to the TV (`ScreenCropReader`).
     """
     lookup = _lookup()
     if shutil.which("claude") is None:
@@ -71,7 +72,15 @@ def _claude_cli(_dataset: FolderDataset) -> Recognizer:
     from kibitz.adapters.claude_cli_reader import ClaudeCliReader
 
     model = Settings().vision_model
-    return TextLookupRecognizer(f"claude-cli:{model}+lookup", ClaudeCliReader(model=model), lookup)
+    reader: TextReader = ClaudeCliReader(model=model)
+    if crop:
+        try:
+            from kibitz.adapters.screen_crop import ScreenCropReader
+        except ImportError as exc:
+            raise SetupError("OpenCV isn't installed; run `uv sync` (the vision group)") from exc
+        reader = ScreenCropReader(reader)
+    name = "claude-crop" if crop else "claude-cli"
+    return TextLookupRecognizer(f"{name}:{model}+lookup", reader, lookup)
 
 
 # Wiring: the only place that picks concrete recognizers. Add new strategies here as their
@@ -81,6 +90,7 @@ RECOGNIZERS: dict[str, Callable[[FolderDataset], Recognizer]] = {
     "null": lambda _dataset: NullRecognizer(),
     "rapidocr": _rapidocr,
     "claude-cli": _claude_cli,
+    "claude-crop": lambda dataset: _claude_cli(dataset, crop=True),
 }
 
 

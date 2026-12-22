@@ -35,6 +35,7 @@ Find out what actually works for recognising titles, with numbers. See [lab/READ
       ([ADR 0006](decisions/0006-recognition-interfaces-and-metrics.md); `just eval-recognizer`)
 - [x] OCR baseline: RapidOCR → UI-text filter → lookup (`just eval-recognizer rapidocr`); numbers wait on photos
 - [x] Vision LLM: Claude via `claude -p` for development (`just eval-recognizer claude-cli`, [ADR 0008](decisions/0008-claude-vision-via-cli-for-development.md)); API reader for deployment later
+- [x] Crop to the TV before reading (`just eval-recognizer claude-crop`, [ADR 0010](decisions/0010-crop-to-the-screen-before-reading.md)): Haiku 83% → 88% found
 - [ ] Strategies: open vision model on the RTX 3070 · artwork matching: image embeddings of tiles
       against a gallery of title artwork, combined with OCR and year/kind hints in one score, with
       Haiku only on unsure tiles

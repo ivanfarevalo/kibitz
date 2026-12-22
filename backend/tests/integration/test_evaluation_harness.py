@@ -236,3 +236,29 @@ def test_dataset_searches_subfolders(dataset_dir: Path) -> None:
     names = [s.name for s, _ in ds.samples()]
     assert names == ["a-netflix", "b-prime", "c-empty", "netflix/2026-12-10-001"]
     assert [ds.name(p) for p in ds.unlabelled()] == ["d-unlabelled", "netflix/2026-12-10-002"]
+
+
+def test_claude_crop_wraps_the_claude_reader(
+    dataset_dir: Path, fixture_data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kibitz.evaluation.__main__ import RECOGNIZERS
+
+    monkeypatch.setenv("DATA_DIR", str(fixture_data_dir))
+    monkeypatch.setenv("VISION_MODEL", "claude-haiku-5-5")
+    monkeypatch.setattr("kibitz.evaluation.__main__.shutil.which", lambda _: "/usr/bin/claude")
+    dataset = FolderDataset(dataset_dir)
+    assert RECOGNIZERS["claude-crop"](dataset).name == "claude-crop:claude-haiku-5-5+lookup"
+    assert RECOGNIZERS["claude-cli"](dataset).name == "claude-cli:claude-haiku-5-5+lookup"
+
+
+def test_claude_recognizers_need_the_cli(
+    dataset_dir: Path,
+    fixture_data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(fixture_data_dir))
+    monkeypatch.setattr("kibitz.evaluation.__main__.shutil.which", lambda _: None)
+    out = str(dataset_dir.parent / "r.json")
+    assert main(["--recognizer", "claude-crop", "--dataset", str(dataset_dir), "--out", out]) == 1
+    assert "isn't on PATH" in capsys.readouterr().err
