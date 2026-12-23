@@ -26,6 +26,7 @@ Repo, workflow and a containerized skeleton, so every later change lands on soli
 Find out what actually works for recognising titles, with numbers. See [lab/README.md](../lab/README.md).
 
 - [x] Annotator for labelling: tile boxes, screen corners, OCR pre-fill, IMDb search (`just annotate`, [ADR 0007](decisions/0007-annotator-and-label-schema-v2.md))
+- [x] Tile pre-fill: tiles and titles carried from other shots of the same screen, rows' grid filled in ([write-up](experiments/2026-12-23-tile-proposals.md)): tiles found 81% → 89%, 0 wrong carried titles
 - [ ] Labelled dataset: 30+ TV photos and a few short clips across Netflix, Prime, Disney+, Max
 - [x] Title index: IMDb datasets → SQLite/FTS5 trigram, `normalize` + fuzzy matching, `/lookup`,
       nightly rebuild ([ADR 0005](decisions/0005-title-index-sqlite-trigram.md))

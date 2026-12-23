@@ -66,3 +66,4 @@ a { color: var(--accent); }
 .results li:hover, .results li.active { background: var(--line); }
 .help { padding: 8px 12px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
 .help ul { margin: 6px 0 0; padding-left: 18px; }
+.item .row.carried { background: rgba(95, 179, 230, 0.12); border-radius: 4px; padding: 2px 4px; }

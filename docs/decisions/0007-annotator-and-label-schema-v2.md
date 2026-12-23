@@ -50,7 +50,11 @@ stored sideways (EXIF rotation) and carrying GPS location.
   additive, so existing labels read as fully visible. Added 2026-12-22: a capture folder under
   each service (`screens/prime/2026-12-22_all-services/`), and an allow-listed
   `<photo>.camera.json` written on import (zoom, exposure, ISO, brightness, time, phone; never
-  GPS), kept out of the label so a photo is labelled only once someone labels it. Added 2026-12-12: tiles are drawn on the
+  GPS), kept out of the label so a photo is labelled only once someone labels it. Added
+  2026-12-23: tile proposals replace the copy of the previous photo's tiles: tiles and titles are
+  carried from labelled photos of the same screen found by content (the shots of one screen are
+  not consecutive), then detection, then each row's grid filled in. Carried titles are
+  suggestions, saved only once accepted; the label schema is unchanged. Added 2026-12-12: tiles are drawn on the
   screen flattened by a homography (a "screen view"), since boxes drawn on a slanted photo caught
   neighbouring text; each tile gains an optional `screen_box` (fractions of the flattened screen),
   with `box` derived from it, so the schema stays additive and readers of `box` are unaffected.
