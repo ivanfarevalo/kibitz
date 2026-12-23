@@ -1,4 +1,5 @@
 import io
+import json
 import os
 from pathlib import Path
 
@@ -7,6 +8,7 @@ from kibitz.domain.recognition import Box
 from PIL import Image
 
 from kibitz_annotator.images import (
+    camera_path,
     crop,
     folder_of,
     image_name,
@@ -29,6 +31,12 @@ def phone_jpeg(path: Path, size: tuple[int, int] = (4000, 3000), rotate: bool = 
         exif[ORIENTATION] = 6
     exif.get_ifd(EXIF_IFD)[DATETIME_ORIGINAL] = "2026:12:11 20:15:00"
     exif.get_ifd(GPS_IFD)[2] = (37.0, 46.0, 30.0)  # GPSLatitude
+    exif[0x010F], exif[0x0110] = "Apple", "iPhone 16 Plus"  # Make, Model
+    exif[0xA431] = "F2LXK0000000"  # BodySerialNumber: must not be kept
+    sub = exif.get_ifd(EXIF_IFD)
+    sub[0xA405] = 52  # FocalLengthIn35mmFilm (2x)
+    sub[0x829A] = 1 / 30  # ExposureTime
+    sub[0x8827] = 500  # ISO
     img.save(path, "JPEG", exif=exif.tobytes())
 
 
@@ -119,3 +127,32 @@ def test_import_keeps_folders(tmp_path: Path) -> None:
     assert folder_of("2026-12-11-001.jpg") == ""
     # A second run finds nothing new: imported/ is never re-imported.
     assert import_inbox(inbox, screens).imported == []
+
+
+def test_import_keeps_only_allow_listed_camera_settings(tmp_path: Path) -> None:
+    inbox, screens = tmp_path / "inbox", tmp_path / "screens"
+    inbox.mkdir()
+    phone_jpeg(inbox / "IMG_0001.JPG")
+    import_inbox(inbox, screens, max_edge=1024)
+    camera = json.loads(camera_path(screens / "2026-12-11-001.jpg").read_text())
+    assert camera == {
+        "make": "Apple",
+        "model": "iPhone 16 Plus",
+        "taken_at": "2026:12:11 20:15:00",
+        "focal_length_35mm": 52,
+        "exposure_s": pytest.approx(1 / 30, abs=1e-6),
+        "iso": 500,
+    }
+    text = camera_path(screens / "2026-12-11-001.jpg").read_text()
+    assert "37" not in text and "F2LXK" not in text  # no GPS, no serial number
+    # The camera file is not a label: the photo still counts as unlabelled.
+    assert not (screens / "2026-12-11-001.json").exists()
+    assert [p.name for p in list_images(screens)] == ["2026-12-11-001.jpg"]
+
+
+def test_photos_without_exif_get_no_camera_file(tmp_path: Path) -> None:
+    inbox, screens = tmp_path / "inbox", tmp_path / "screens"
+    inbox.mkdir()
+    Image.new("RGB", (64, 48)).save(inbox / "plain.png")
+    import_inbox(inbox, screens)
+    assert [p.suffix for p in screens.iterdir()] == [".jpg"]

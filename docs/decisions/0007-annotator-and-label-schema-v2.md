@@ -47,7 +47,10 @@ stored sideways (EXIF rotation) and carrying GPS location.
   `screens/netflix/`; photo names are paths), and carry-over by feature tracking (SIFT and a
   RANSAC homography on the room around the screen), since outline finding failed on real
   photos. A `partial` flag on tiles (cut off by the screen's edge; pre-set by the tile finder),
-  additive, so existing labels read as fully visible. Added 2026-12-12: tiles are drawn on the
+  additive, so existing labels read as fully visible. Added 2026-12-22: a capture folder under
+  each service (`screens/prime/2026-12-22_all-services/`), and an allow-listed
+  `<photo>.camera.json` written on import (zoom, exposure, ISO, brightness, time, phone; never
+  GPS), kept out of the label so a photo is labelled only once someone labels it. Added 2026-12-12: tiles are drawn on the
   screen flattened by a homography (a "screen view"), since boxes drawn on a slanted photo caught
   neighbouring text; each tile gains an optional `screen_box` (fractions of the flattened screen),
   with `box` derived from it, so the schema stays additive and readers of `box` are unaffected.

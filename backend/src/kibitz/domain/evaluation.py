@@ -92,6 +92,20 @@ def score_by_service(
     return {service: score(group, threshold) for service, group in sorted(groups.items())}
 
 
+def folder_of(name: str) -> str:
+    """The folder a sample sits in ("netflix/2026-12-22_all-services" for
+    "netflix/2026-12-22_all-services/2026-12-22-001"): its service and capture, or ""."""
+    return name.rsplit("/", 1)[0] if "/" in name else ""
+
+
+def score_by_folder(outcomes: Iterable[SampleOutcome], threshold: float = 0.0) -> dict[str, Scores]:
+    """Scores per folder, so each capture (a photo session) can be read on its own."""
+    groups: dict[str, list[SampleOutcome]] = {}
+    for outcome in outcomes:
+        groups.setdefault(folder_of(outcome.sample.name), []).append(outcome)
+    return {folder: score(group, threshold) for folder, group in sorted(groups.items())}
+
+
 def precision_recall_curve(
     outcomes: Sequence[SampleOutcome], thresholds: Iterable[float] = DEFAULT_THRESHOLDS
 ) -> list[tuple[float, Scores]]:

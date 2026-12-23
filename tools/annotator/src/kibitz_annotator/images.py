@@ -5,12 +5,18 @@ carrying metadata such as GPS location. `import_inbox` turns each one into an up
 no metadata, at most 4096 px on the long edge, named by the date it was taken. Originals are
 moved to inbox/imported/, never deleted.
 
+A few camera settings that matter for recognition (zoom, exposure, light, time taken) are kept
+in a small file beside the photo (`2026-12-22-001.camera.json`), from an allow-list: nothing
+else is copied, so GPS location, serial numbers and the rest never leave the original. It is not
+the label: a label means "labelled", and the camera file exists from import on.
+
 Folders are kept: inbox/netflix/IMG_1206.HEIC becomes screens/netflix/2026-12-10-001.jpg (and
 moves to inbox/imported/netflix/). A photo's name is its path under screens/, with forward
 slashes: "netflix/2026-12-10-001.jpg".
 """
 
 import io
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +24,7 @@ from pathlib import Path
 import pillow_heif
 from kibitz.domain.recognition import Box
 from PIL import Image, ImageOps
+from PIL.ExifTags import IFD, Base
 
 pillow_heif.register_heif_opener()  # lets Pillow open .heic/.heif
 
@@ -29,6 +36,49 @@ MAX_EDGE = 4096
 JPEG_QUALITY = 90
 _DATETIME_ORIGINAL = 0x9003  # EXIF tag
 _EXIF_IFD = 0x8769
+
+
+# Camera fields kept beside each photo (name in the file -> EXIF tag). An allow-list on purpose:
+# anything not named here (GPS above all) is never copied.
+CAMERA_FIELDS_IFD0 = {"make": Base.Make, "model": Base.Model}
+CAMERA_FIELDS_EXIF = {
+    "taken_at": Base.DateTimeOriginal,
+    "utc_offset": Base.OffsetTimeOriginal,
+    "lens": Base.LensModel,
+    "focal_length_mm": Base.FocalLength,
+    "focal_length_35mm": Base.FocalLengthIn35mmFilm,  # iPhone main camera: 26 = 1x, 52 = 2x
+    "exposure_s": Base.ExposureTime,
+    "f_number": Base.FNumber,
+    "iso": Base.ISOSpeedRatings,
+    "brightness_ev": Base.BrightnessValue,  # APEX; below 0 is a dim room
+}
+
+
+def camera_path(image: Path) -> Path:
+    return image.with_suffix(".camera.json")
+
+
+def _plain(value: object) -> str | float | int | None:
+    if isinstance(value, bytes):
+        value = value.decode(errors="ignore")
+    if isinstance(value, str):
+        return value.strip("\x00 ").strip() or None
+    if isinstance(value, tuple):  # e.g. ISO stored as a sequence
+        value = value[0] if value else None
+    try:
+        number = float(value)  # type: ignore[arg-type]  # ints and EXIF rationals
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    return int(number) if number.is_integer() else round(number, 6)
+
+
+def camera_info(img: Image.Image) -> dict[str, str | float | int]:
+    """The allow-listed camera settings of a photo, from its EXIF; empty if it has none."""
+    exif = img.getexif()
+    sub = exif.get_ifd(IFD.Exif)
+    found = {name: _plain(exif.get(tag)) for name, tag in CAMERA_FIELDS_IFD0.items()}
+    found |= {name: _plain(sub.get(tag)) for name, tag in CAMERA_FIELDS_EXIF.items()}
+    return {name: value for name, value in found.items() if value is not None}
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +162,7 @@ def import_inbox(inbox: Path, screens: Path, max_edge: int = MAX_EDGE) -> Import
         try:
             with Image.open(source) as img:
                 day = _taken_on(img, source)
+                camera = camera_info(img)
                 photo = normalize_photo(img, max_edge)
         except (OSError, ValueError):
             skipped.append((folder / source.name).as_posix())
@@ -119,6 +170,8 @@ def import_inbox(inbox: Path, screens: Path, max_edge: int = MAX_EDGE) -> Import
         (screens / folder).mkdir(parents=True, exist_ok=True)
         target = _next_name(screens / folder, day)
         photo.save(target, "JPEG", quality=JPEG_QUALITY, optimize=True)
+        if camera:
+            camera_path(target).write_text(json.dumps(camera, indent=2) + "\n")
         (done / folder).mkdir(parents=True, exist_ok=True)
         source.replace(done / folder / source.name)
         imported.append(image_name(screens, target))

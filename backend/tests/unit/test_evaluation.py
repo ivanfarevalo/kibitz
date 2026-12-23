@@ -3,9 +3,11 @@ import pytest
 from kibitz.domain.evaluation import (
     LabeledSample,
     SampleOutcome,
+    folder_of,
     latency,
     precision_recall_curve,
     score,
+    score_by_folder,
     score_by_service,
     total_cost,
 )
@@ -21,11 +23,12 @@ def outcome(
     predicted: tuple[RecognizedTitle, ...] = (),
     *,
     service: str = "netflix",
+    name: str = "frame",
     latency_ms: float = 10.0,
     cost: float = 0.0,
     error: str | None = None,
 ) -> SampleOutcome:
-    sample = LabeledSample(name="frame", service=service, expected=frozenset(expected))
+    sample = LabeledSample(name=name, service=service, expected=frozenset(expected))
     return SampleOutcome(sample, predicted, latency_ms, cost, error)
 
 
@@ -80,6 +83,19 @@ def test_scores_by_service() -> None:
     assert list(by) == ["netflix", "prime"]
     assert by["netflix"].recall == 1.0
     assert by["prime"].recall == 0.0
+
+
+def test_scores_by_folder_separate_captures() -> None:
+    outcomes = [
+        outcome({"tt1"}, found(("tt1", 1.0)), name="netflix/2026-12-10_session/2026-12-10-001"),
+        outcome({"tt2"}, name="netflix/2026-12-22_all-services/2026-12-22-001"),
+        outcome({"tt3"}, found(("tt3", 1.0)), name="loose-frame"),
+    ]
+    by = score_by_folder(outcomes)
+    assert list(by) == ["", "netflix/2026-12-10_session", "netflix/2026-12-22_all-services"]
+    assert by["netflix/2026-12-10_session"].recall == 1.0
+    assert by["netflix/2026-12-22_all-services"].recall == 0.0
+    assert folder_of("prime/2026-12-22-001") == "prime"
 
 
 def test_precision_recall_curve_trades_recall_for_precision() -> None:
