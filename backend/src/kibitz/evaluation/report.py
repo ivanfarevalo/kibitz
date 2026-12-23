@@ -12,6 +12,7 @@ from kibitz.domain.evaluation import (
     latency,
     precision_recall_curve,
     score,
+    score_by_folder,
     score_by_service,
     total_cost,
 )
@@ -70,6 +71,7 @@ def build_report(
             "per_frame_usd": round(cost / len(outcomes), 6) if outcomes else 0.0,
         },
         "by_service": {name: _scores(s) for name, s in score_by_service(outcomes).items()},
+        "by_folder": {name: _scores(s) for name, s in score_by_folder(outcomes).items()},
         "threshold_sweep": [
             {"threshold": t, **_scores(s)} for t, s in precision_recall_curve(outcomes, thresholds)
         ],
@@ -116,6 +118,13 @@ def format_text(report: dict[str, Any]) -> str:
         lines += [
             f"  {name:<12} frames {s['frames']:>3}  {_line(s)}"
             for name, s in report["by_service"].items()
+        ]
+    # Folders add something only when services hold capture subfolders (netflix/2026-12-22_...).
+    folders = report.get("by_folder", {})
+    if any("/" in name for name in folders):
+        lines += ["", "By folder (capture):"]
+        lines += [
+            f"  {name:<40} frames {s['frames']:>3}  {_line(s)}" for name, s in folders.items()
         ]
     lines += ["", "Confidence threshold sweep (keep titles at or above):"]
     lines += [f"  >= {row['threshold']:.2f}  {_line(row)}" for row in report["threshold_sweep"]]

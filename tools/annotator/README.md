@@ -18,11 +18,13 @@ lab data there, the annotator stops with an error rather than starting an empty 
 [lab/README.md](../../lab/README.md).
 
 1. **Add photos:** drop phone photos (HEIC or JPEG) into `<lab>/data/inbox/`, in a folder per
-   service if you like (`inbox/netflix/`), and click **Import inbox** (also runs on start). Each
-   becomes an upright JPEG with no metadata (EXIF rotation applied; GPS and everything else
-   stripped), at most 4096 px on the long edge (a TV across the room is small in the frame),
-   named by the date taken, in the same folder under `<lab>/data/screens/`
-   (`screens/netflix/2026-12-10-001.jpg`). Originals move to `<lab>/data/inbox/imported/`; nothing
+   service and capture (`inbox/netflix/2026-12-22_all-services/`), and click **Import inbox**
+   (also runs on start). Each becomes an upright JPEG with no metadata (EXIF rotation applied;
+   GPS and everything else stripped), at most 4096 px on the long edge (a TV across the room is
+   small in the frame), named by the date taken, in the same folder under `<lab>/data/screens/`
+   (`screens/netflix/2026-12-22_all-services/2026-12-22-001.jpg`). A few camera settings (zoom,
+   exposure, ISO, brightness, time taken, phone model; never GPS) go in a file beside it,
+   `2026-12-22-001.camera.json`; it isn't a label, so the photo still counts as unlabelled. Originals move to `<lab>/data/inbox/imported/`; nothing
    is deleted. The picker groups photos by folder, and a photo in a service's folder starts with
    that service.
 2. **Screen:** a photo without one is pre-filled (dashed) from the nearest photo that has one

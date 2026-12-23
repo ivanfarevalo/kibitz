@@ -6,8 +6,9 @@ post-checkout hook does it for new ones), so all checkouts share one lab. Unset,
 folder, ignored by git. The tools stop with an error if the lab has no `data/` folder. Layout:
 
 ```
-<lab>/data/screens/<service>/   labelled photos + JSON sidecars
-<lab>/data/inbox/               photos waiting to be imported
+<lab>/data/screens/<service>/<capture>/   photos, JSON labels, .camera.json settings
+<lab>/data/inbox/<service>/<capture>/     photos waiting to be imported
+<lab>/data/clips/<service>/<capture>/     short videos (not imported; frames come later)
 <lab>/data/label-backups/       label copies made before bulk edits
 <lab>/experiments/<date>_<name>/  src/, runs/, results/, report/, notes/, PLAN.md, README.md
 <lab>/experiments/scratch/runs/ runs that belong to no experiment
@@ -61,7 +62,11 @@ just annotate   # drop phone photos into <lab>/data/inbox/ first; opens http://1
 ```
 
 It imports photos (HEIC/JPEG → upright JPEG, metadata and GPS stripped) into
-`<lab>/data/screens/` and writes one JSON label next to each:
+`<lab>/data/screens/`. A few camera settings are kept beside each photo in
+`<name>.camera.json`, from an allow-list (never GPS): `focal_length_35mm` (26 is 1x and 52 is 2x
+on an iPhone's main camera), `exposure_s`, `iso`, `brightness_ev` (below 0 is a dim room),
+`taken_at`, `utc_offset`, `make`, `model`, `lens`, `focal_length_mm`, `f_number`. Labelling
+writes one JSON label next to each photo:
 
 ```json
 {
@@ -82,8 +87,11 @@ It imports photos (HEIC/JPEG → upright JPEG, metadata and GPS stripped) into
 
 - **Screen:** the TV's 4 corners (top-left, top-right, bottom-right, bottom-left). Pre-filled from
   the previous photo and tracked to where the TV is now; press Enter to accept.
-- **Folders:** photos may sit in a folder per service (`screens/netflix/`); the eval harness
-  searches subfolders and names samples by path (`netflix/2026-12-10-001`).
+- **Folders:** a folder per service, then one per capture (a photo session with one purpose:
+  `screens/netflix/2026-12-10_netflix-session/`, `screens/prime/2026-12-22_all-services/`). The
+  top folder sets the service; the eval harness searches subfolders, names samples by path
+  (`netflix/2026-12-10_netflix-session/2026-12-10-001`) and scores each folder too, so a
+  capture can be read on its own.
 - **Titles:** a box around every tile you can identify, with its IMDb title. Find tiles proposes
   the boxes and OCR suggests titles; you confirm or fix. Titles missing from our index still get
   their real IMDb ID (paste the imdb.com link): the harness then counts them as misses, which is

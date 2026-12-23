@@ -262,3 +262,21 @@ def test_claude_recognizers_need_the_cli(
     out = str(dataset_dir.parent / "r.json")
     assert main(["--recognizer", "claude-crop", "--dataset", str(dataset_dir), "--out", out]) == 1
     assert "isn't on PATH" in capsys.readouterr().err
+
+
+def test_cli_scores_each_capture_folder(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = tmp_path / "screens"
+    for capture in ("2026-12-10_session", "2026-12-22_all-services"):
+        folder = root / "netflix" / capture
+        folder.mkdir(parents=True)
+        add_frame(folder, "001", {"service": "netflix", "titles": [{"imdb_id": "tt0903747"}]})
+        (folder / "001.camera.json").write_text('{"focal_length_35mm": 52}')  # not a label
+    out = tmp_path / "r.json"
+    assert main(["--recognizer", "oracle", "--dataset", str(root), "--out", str(out)]) == 0
+    report = json.loads(out.read_text())
+    assert report["meta"]["frames"] == 2
+    assert list(report["by_folder"]) == [
+        "netflix/2026-12-10_session",
+        "netflix/2026-12-22_all-services",
+    ]
+    assert "By folder (capture):" in capsys.readouterr().out
