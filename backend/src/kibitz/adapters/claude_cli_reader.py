@@ -8,7 +8,9 @@ Each call is a short, isolated Claude Code session: a task-specific system promp
 tool, access to one temporary folder holding the image, no MCP servers, no saved session, and
 output validated against a JSON schema. `--bare` is deliberately not used: it never reads
 subscription (OAuth) credentials. The child process gets an environment without CLAUDE* variables,
-so it starts like a fresh CLI run even when launched from inside a Claude Code session.
+so it starts like a fresh CLI run even when launched from inside a Claude Code session. To run
+on another signed-in account (a second subscription), pass its config folder: it becomes the
+child's `CLAUDE_CONFIG_DIR`, the variable Claude Code uses to pick the folder it signs in from.
 """
 
 import json
@@ -53,11 +55,13 @@ class ClaudeCliReader:
         timeout_s: float = 180.0,
         claude_bin: str = "claude",
         runner: Runner = _run,
+        config_dir: Path | None = None,
     ) -> None:
         self.model = model
         self._timeout = timeout_s
         self._bin = claude_bin
         self._runner = runner
+        self._config_dir = config_dir
 
     def command(self, image_path: Path, width: int, height: int) -> list[str]:
         prompt = USER_PROMPT.format(path=image_path, width=width, height=height)
@@ -75,6 +79,12 @@ class ClaudeCliReader:
             "--disable-slash-commands",
         ]  # fmt: skip
 
+    def environment(self, environ: Mapping[str, str]) -> dict[str, str]:
+        env = clean_env(environ)
+        if self._config_dir is not None:
+            env["CLAUDE_CONFIG_DIR"] = str(self._config_dir.expanduser())
+        return env
+
     def read(self, image: bytes) -> TextReading:
         prepared = prepare_image(image)
         with tempfile.TemporaryDirectory(prefix="kibitz-claude-") as tmp:
@@ -84,7 +94,7 @@ class ClaudeCliReader:
             image_path.write_bytes(prepared.jpeg)
             cmd = self.command(image_path, prepared.width, prepared.height)
             try:
-                done = self._runner(cmd, clean_env(os.environ), folder, self._timeout)
+                done = self._runner(cmd, self.environment(os.environ), folder, self._timeout)
             except FileNotFoundError as exc:
                 raise ClaudeReadError(
                     f"`{self._bin}` not found: install Claude Code and sign in"

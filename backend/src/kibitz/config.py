@@ -30,11 +30,14 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     # Claude model for the vision recognizer (evaluation only, for now).
     vision_model: str = "claude-opus-5-5"
+    # Claude Code config folder of the account `claude -p` runs on (evaluation only), e.g.
+    # ~/.claude-w for a second subscription. Unset: the CLI's default sign-in.
+    vision_claude_config_dir: Path | None = None
     # Recognition lab (photos, labels, experiment runs), outside git and shared by every
     # checkout; dev and evaluation only. Unset: lab/ in the checkout (kibitz.evaluation.lab).
     lab_dir: Path | None = None
 
-    @field_validator("lab_dir", mode="before")
+    @field_validator("lab_dir", "vision_claude_config_dir", mode="before")
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value

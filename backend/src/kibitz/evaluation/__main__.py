@@ -71,8 +71,9 @@ def _claude_cli(_dataset: FolderDataset, crop: bool = False) -> Recognizer:
         raise SetupError("the Claude Code CLI (`claude`) isn't on PATH; install it and sign in")
     from kibitz.adapters.claude_cli_reader import ClaudeCliReader
 
-    model = Settings().vision_model
-    reader: TextReader = ClaudeCliReader(model=model)
+    settings = Settings()
+    model = settings.vision_model
+    reader: TextReader = ClaudeCliReader(model=model, config_dir=settings.vision_claude_config_dir)
     if crop:
         try:
             from kibitz.adapters.screen_crop import ScreenCropReader
