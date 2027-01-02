@@ -24,6 +24,9 @@ where a Claude subscription and the Claude Code CLI are already set up; there is
   (high-resolution tier: 2576 px edge, 4784 visual tokens), its pixel size is stated in the
   prompt, boxes come back as absolute pixels, and our code normalises them to 0–1.
 - **Model:** `claude-opus-5-5` by default, configurable with `VISION_MODEL`.
+- **Account** (added 2026-12-27): the default `claude` sign-in, or another signed-in account's
+  Claude Code config folder with `VISION_CLAUDE_CONFIG_DIR` (passed to the child as
+  `CLAUDE_CONFIG_DIR`; every other `CLAUDE*` variable is still dropped).
 - **No UI-text filter** on Claude's output: it's asked for titles only, and the filter would drop
   number titles (*1917*) that Claude can read correctly. The title lookup still decides matches.
 - **Cost reporting:** the CLI's `total_cost_usd` is recorded as the API-equivalent cost (not

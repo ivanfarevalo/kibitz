@@ -148,6 +148,17 @@ def test_clean_env_only_drops_claude_variables() -> None:
     }
 
 
+def test_runs_on_the_account_in_the_given_config_folder(tmp_path: Path) -> None:
+    fake = FakeClaude({"structured_output": {"titles": []}})
+    ClaudeCliReader(runner=fake, config_dir=tmp_path / "other").read(frame())
+    assert fake.env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "other")
+
+
+def test_no_config_folder_keeps_the_default_sign_in() -> None:
+    env = ClaudeCliReader().environment({"CLAUDE_CONFIG_DIR": "/parent", "PATH": "/bin"})
+    assert env == {"PATH": "/bin"}
+
+
 @pytest.mark.live_claude
 @pytest.mark.skipif(
     os.environ.get("KIBITZ_LIVE_CLAUDE") != "1" or shutil.which("claude") is None,

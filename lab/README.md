@@ -33,7 +33,9 @@ just eval-recognizer claude-crop # the same on the photo cropped to the TV (ADR 
 ```
 
 `claude-cli` needs the Claude Code CLI signed in to your subscription; it's for development only
-(ADR 0008). Pick the model with `VISION_MODEL` (default `claude-opus-5-5`). Its cost column is the
+(ADR 0008). Pick the model with `VISION_MODEL` (default `claude-opus-5-5`), and the account
+with `VISION_CLAUDE_CONFIG_DIR` (a Claude Code config folder, e.g. `~/.claude-w` for a second
+subscription; unset: the CLI's default sign-in). Its cost column is the
 API-equivalent cost, not a charge on a subscription. On the same 3 synthetic frames, all found
 10/10 titles with 0 wrong: RapidOCR ~0.5 s and free; Opus 5.5 ~6.8 s and ~$0.023 per frame;
 Haiku 5.5 (`VISION_MODEL=claude-haiku-5-5`) ~4.4 s and ~$0.0008 per frame.
