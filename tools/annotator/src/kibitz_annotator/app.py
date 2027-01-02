@@ -15,6 +15,14 @@ from pydantic import BaseModel, ValidationError
 from kibitz_annotator.detect import detect_screen, detect_tiles, rectify, track_screen
 from kibitz_annotator.images import folder_of, image_name, import_inbox, list_images
 from kibitz_annotator.labels import SERVICES, BoxLabel, Label, ScreenLabel, load_label, save_label
+from kibitz_annotator.propose import (
+    FeatureCache,
+    Labelled,
+    SBox,
+    SourceTile,
+    photo_box_to_screen,
+    propose,
+)
 from kibitz_annotator.suggest import Suggester, describe
 
 STATIC = Path(__file__).parent / "static"
@@ -43,6 +51,32 @@ class TilesRequest(BaseModel):
     screen: ScreenLabel
 
 
+MAX_SOURCES = 40  # labelled photos of the capture to match against, nearest first
+
+
+def source_tiles(label: Label) -> list[SourceTile]:
+    """A labelled photo's tiles on its flattened screen, with their titles."""
+    if label.screen is None:
+        return []
+    corners = label.screen.corners
+
+    def sbox(screen_box: BoxLabel | None, box: BoxLabel | None) -> SBox | None:
+        if screen_box is not None:
+            return SBox(screen_box.x, screen_box.y, screen_box.w, screen_box.h)
+        if box is not None:
+            return photo_box_to_screen((box.x, box.y, box.w, box.h), corners)
+        return None
+
+    tiles: list[SourceTile] = []
+    for t in label.titles:
+        if (b := sbox(t.screen_box, t.box)) is not None:
+            tiles.append(SourceTile(b, t.imdb_id, t.title, t.partial))
+    for u in label.unidentified:
+        if (b := sbox(u.screen_box, u.box)) is not None:
+            tiles.append(SourceTile(b, None, None, u.partial))
+    return tiles
+
+
 def _to_box(b: BoxLabel) -> Box:
     return Box(b.x, b.y, b.w, b.h)
 
@@ -56,6 +90,7 @@ def create_app(config: Config) -> FastAPI:
     config.screens.mkdir(parents=True, exist_ok=True)
     index = SqliteTitleIndex(config.index_path)
     suggester = Suggester(index)
+    features = FeatureCache()
     app = FastAPI(title="Kibitz annotator", docs_url="/api/docs")
 
     def names() -> list[str]:
@@ -200,6 +235,50 @@ def create_app(config: Config) -> FastAPI:
                 }
                 for t in tiles
             ]
+        }
+
+    @app.post("/api/images/{name:path}/propose-tiles")
+    def propose_tiles(name: str, request: TilesRequest) -> dict[str, Any]:
+        """Tiles carried (with titles) from labelled photos of the same screen in this photo's
+        folder, then detected ones, then the rows' grid filled in; on the flattened screen."""
+        path = image_path(name)
+        all_names = names()
+        here = all_names.index(name)
+        folder = Path(name).parent
+        nearest = sorted(
+            (n for n in all_names if n != name and Path(n).parent == folder),
+            key=lambda n: abs(all_names.index(n) - here),
+        )
+        sources: list[Labelled] = []
+        template: list[SBox] | None = None
+        for other in nearest:
+            label = load_label(config.screens / other)
+            tiles = source_tiles(label)
+            if not tiles or label.screen is None:
+                continue
+            template = template or [t.sbox for t in tiles]
+            other_path = config.screens / other
+            found = features.get(other, label.screen.corners, other_path.read_bytes)
+            sources.append(Labelled(other, found, tiles))
+            if len(sources) >= MAX_SOURCES:
+                break
+        image = path.read_bytes()
+        corners = request.screen.corners
+        target = features.get(name, corners, lambda: image)
+        proposals = propose(image, corners, target, sources, template)
+        return {
+            "tiles": [
+                {
+                    "screen_box": {"x": p.sbox.x, "y": p.sbox.y, "w": p.sbox.w, "h": p.sbox.h},
+                    "partial": p.partial,
+                    "source": p.source,
+                    "imdb_id": p.imdb_id,
+                    "title": p.title,
+                    "carried_from": p.carried_from,
+                }
+                for p in proposals
+            ],
+            "matched_against": len(sources),
         }
 
     @app.get("/api/search")

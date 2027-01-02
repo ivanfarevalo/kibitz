@@ -10,7 +10,9 @@
 
 /** @typedef {{x: number, y: number, w: number, h: number}} Box */
 /** @typedef {{imdb_id: string, title: string, year: number|null, type: string, rating: number, votes: number, similarity: number, confident: boolean, source_text: string, imdb_url: string, box?: Box|null, notInIndex?: boolean}} Suggestion */
-/** @typedef {{id: number, box: Box|null, imdb_id: string|null, title: string|null, meta: any, ocr: {lines: string[], suggestions: Suggestion[]}|null, ocrLoading: boolean, results: Suggestion[], query?: string, partial?: boolean, note?: string, sbox?: Box|null}} Item */
+/** @typedef {{id: number, box: Box|null, imdb_id: string|null, title: string|null, meta: any, ocr: {lines: string[], suggestions: Suggestion[]}|null, ocrLoading: boolean, results: Suggestion[], query?: string, partial?: boolean, note?: string, sbox?: Box|null, carried?: Carried|null}} Item */
+/** A title carried over from another photo of the same screen: shown, but saved only once accepted.
+ * @typedef {{imdb_id: string, title: string, from: string}} Carried */
 
 const $ = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (document.querySelector(sel));
 const canvas = /** @type {HTMLCanvasElement} */ ($("#canvas"));
@@ -386,7 +388,8 @@ function draw() {
     if (!b) return;
     const selected = item.id === state.selected;
     ctx.lineWidth = selected ? 3 : 2;
-    const colour = item.imdb_id ? "#4cc27a" : item.partial ? "#a99be0" : "#e3a64a";
+    const waiting = !item.imdb_id && item.carried;
+    const colour = item.imdb_id ? "#4cc27a" : waiting ? "#5fb3e6" : item.partial ? "#a99be0" : "#e3a64a";
     ctx.strokeStyle = colour;
     ctx.setLineDash(item.imdb_id ? [] : [6, 4]);
     if (!inScreen() && item.sbox && hasScreen()) {
@@ -398,7 +401,8 @@ function draw() {
       ctx.stroke();
     } else ctx.strokeRect(b.x * w, b.y * h, b.w * w, b.h * h);
     ctx.setLineDash([]);
-    const text = `${i + 1}${item.partial ? " ◐" : ""}${item.title ? ` ${item.title}` : ""}`;
+    const name = item.title ?? (waiting ? `${item.carried?.title}?` : "");
+    const text = `${i + 1}${item.partial ? " ◐" : ""}${name ? ` ${name}` : ""}`;
     ctx.font = "600 12px system-ui, sans-serif";
     const tw = ctx.measureText(text).width + 8;
     ctx.fillStyle = colour;
@@ -457,7 +461,7 @@ function snapshot() {
   return JSON.stringify({
     items: state.items.map((it) => ({
       id: it.id, box: it.box, sbox: it.sbox ?? null, imdb_id: it.imdb_id, title: it.title, meta: it.meta,
-      ocr: it.ocr, partial: !!it.partial, note: it.note ?? "",
+      ocr: it.ocr, partial: !!it.partial, note: it.note ?? "", carried: it.carried ?? null,
     })),
     screen: state.screen,
     screenSuggested: state.screenSuggested,
@@ -613,7 +617,7 @@ async function runOcr(item) {
     const body = item.sbox && hasScreen() ? { box: item.box, screen: { corners: state.screen }, screen_box: item.sbox } : { box: item.box };
     item.ocr = await api(`/api/images/${enc(current())}/ocr`, { method: "POST", body: JSON.stringify(body) });
     const top = item.ocr?.suggestions[0];
-    if (!item.imdb_id && top?.confident) assign(item, top);
+    if (!item.imdb_id && !item.carried && top?.confident) assign(item, top);
   } catch (err) {
     status(`OCR failed: ${err}`, "error");
   } finally {
@@ -826,37 +830,7 @@ async function afterScreenSet() {
   if (state.preferScreen) await setSpace("screen");
   else if (state.zoomToScreen) zoomToScreen();
   if (current() !== name) return;
-  const seeded = await seedFromPrevious();
-  if (current() !== name) return;
   if (/** @type {HTMLInputElement} */ ($("#auto-tiles")).checked) await findTiles();
-  if (seeded.length && /** @type {HTMLInputElement} */ ($("#auto-ocr")).checked) await ocrEach(seeded, name);
-}
-
-/** Copy the tiles (boxes and partial flags, not titles) of the photo the screen came from:
- * photos taken in a row show the same screen layout, and screen boxes don't move with the
- * camera. Only on a photo with no tiles yet. Returns the tiles added. */
-async function seedFromPrevious() {
-  const name = current();
-  if (!name || state.items.length || !hasScreen()) return [];
-  const prior = await api(`/api/images/${enc(name)}/prior-screen`);
-  if (!prior.from || current() !== name) return [];
-  const label = await api(`/api/images/${enc(prior.from)}/label`);
-  if (current() !== name || state.items.length) return [];
-  const theirScreen = label.screen?.corners;
-  /** @type {Item[]} */
-  const added = [];
-  for (const t of [...label.titles, ...label.unidentified]) {
-    // Older labels have only photo boxes: put them on that photo's screen first.
-    const sbox = t.screen_box ?? (t.box && theirScreen ? boxToSbox(t.box, theirScreen) : null);
-    if (sbox) added.push(addItem(null, { sbox, partial: !!t.partial }));
-  }
-  if (added.length) {
-    markDirty();
-    draw();
-    renderItems();
-    status(`Copied ${added.length} tile(s) from ${prior.from}: adjust or delete what changed`);
-  }
-  return added;
 }
 
 /** OCR tiles one by one (stops if the photo changes). @param {Item[]} items @param {string} name */
@@ -869,33 +843,66 @@ async function ocrEach(items, name) {
   if (current() === name) status(`Read ${items.length} tile(s)`);
 }
 
+/** Propose tiles on the screen: carried from labelled photos of the same screen in this folder
+ * (another zoom or angle, or rows kept by a scroll; with their titles, waiting for you to accept
+ * them with A), then found by detection, then the rows' grid filled in. Tiles already drawn are
+ * kept; proposals they cover are skipped. */
 async function findTiles() {
   const name = current();
   if (!name || state.screen?.length !== 4) {
     status("Set the screen first (Q or D)", "error");
     return;
   }
-  status("Finding tiles…");
-  const { tiles } = await api(`/api/images/${enc(name)}/detect-tiles`, { method: "POST", body: JSON.stringify({ screen: { corners: state.screen } }) });
+  if (!hasScreen()) {
+    status("Accept the screen first (Enter): tiles are placed on it", "error");
+    return;
+  }
+  status("Proposing tiles…");
+  const res = await api(`/api/images/${enc(name)}/propose-tiles`, { method: "POST", body: JSON.stringify({ screen: { corners: state.screen } }) });
   if (current() !== name) return;
   /** @type {Item[]} */
   const added = [];
-  for (const t of tiles) {
-    // Skip a found tile that is (mostly) one we already have, compared on the flat screen.
+  /** @type {Record<string, number>} */
+  const counts = { carried: 0, detected: 0, grid: 0 };
+  for (const t of res.tiles) {
     const covered = state.items.some((it) => {
-      const [a, b] = it.sbox && t.screen_box ? [it.sbox, t.screen_box] : [it.box, t.box];
-      return a && (boxIou(a, b) >= 0.5 || overlapOf(b, a) >= 0.6);
+      const a = it.sbox;
+      return a && (boxIou(a, t.screen_box) >= 0.5 || overlapOf(t.screen_box, a) >= 0.6);
     });
-    if (!covered) added.push(addItem(t.box, { sbox: t.screen_box ?? null, partial: !!t.partial }));
+    if (covered) continue;
+    const carried = t.imdb_id ? { imdb_id: t.imdb_id, title: t.title, from: t.carried_from } : null;
+    added.push(addItem(null, { sbox: t.screen_box, partial: !!t.partial, carried }));
+    counts[t.source] = (counts[t.source] ?? 0) + 1;
   }
   if (added.length) markDirty();
   draw();
   renderItems();
-  status(`Found ${tiles.length} tile(s), added ${added.length} new`);
+  const titled = added.filter((it) => it.carried).length;
+  const parts = [`${counts.carried} carried`, `${counts.detected} detected`, `${counts.grid} from the grid`];
+  const summary = `Added ${added.length} tile(s): ${parts.join(", ")}${titled ? `; ${titled} carried title(s): A to accept` : ""}`;
+  status(res.matched_against ? summary : `${summary} (no labelled photo in this folder to carry from yet)`);
   if (/** @type {HTMLInputElement} */ ($("#auto-ocr")).checked) {
-    await ocrEach(added, name);
-    if (current() === name) status(`Found ${tiles.length} tile(s), added ${added.length}; OCR done`);
+    await ocrEach(added.filter((it) => !it.carried), name);
+    if (current() === name) status(summary);
   }
+}
+
+/** Accept the carried titles still waiting (all, or one tile's). @param {Item[]} [only] */
+async function acceptCarried(only) {
+  const waiting = (only ?? state.items).filter((it) => it.carried && !it.imdb_id);
+  if (!waiting.length) {
+    status("No carried titles waiting");
+    return;
+  }
+  const name = current();
+  for (const item of waiting) {
+    const c = /** @type {Carried} */ (item.carried);
+    const s = await titleById(c.imdb_id, c.title);
+    if (current() !== name) return;
+    assign(item, s);
+    item.carried = null;
+  }
+  status(`Accepted ${waiting.length} carried title(s)`);
 }
 
 function toggleSpace() {
@@ -1017,9 +1024,21 @@ function renderItem(item, i) {
     e.stopPropagation();
   });
 
+  /** @type {HTMLElement[]} */
+  const carriedRow = [];
+  if (item.carried && !item.imdb_id) {
+    const yes = el("button", { textContent: "Accept", title: "Keep this title (A accepts all)" });
+    yes.addEventListener("click", (e) => { e.stopPropagation(); acceptCarried([item]); });
+    const no = el("button", { textContent: "Reject" });
+    no.addEventListener("click", (e) => { e.stopPropagation(); item.carried = null; draw(); renderItems(); });
+    carriedRow.push(el("div", { className: "row carried" }, [
+      el("span", { className: "grow", textContent: `Same tile as in ${item.carried.from}: ${item.carried.title}` }), yes, no,
+    ]));
+  }
   const card = el("li", { className: `item${item.imdb_id ? " identified" : ""}${item.id === state.selected ? " selected" : ""}` }, [
     head,
     el("div", { className: "info", textContent: info }),
+    ...carriedRow,
     el("div", { className: "row" }, [ocrBtn, clear, el("span", { className: "grow" }), partialBox, del]),
     el("div", { className: "row" }, [search]),
     results,
@@ -1229,6 +1248,7 @@ async function init() {
   $("#detect-screen").addEventListener("click", detectScreen);
   $("#view-toggle").addEventListener("click", toggleSpace);
   $("#find-tiles").addEventListener("click", findTiles);
+  $("#accept-carried").addEventListener("click", () => acceptCarried());
   $("#suggest").addEventListener("click", async () => {
     if (!current()) return;
     status("Reading the whole photo…");
@@ -1286,6 +1306,7 @@ async function init() {
     else if (key === "q") setMode("screen");
     else if (key === "d") detectScreen();
     else if (key === "f") findTiles();
+    else if (key === "a") acceptCarried();
     else if (key === "enter") acceptScreen();
     else if (key === "p") togglePartial();
     else if (key === "s") toggleSpace();

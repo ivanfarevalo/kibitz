@@ -259,3 +259,42 @@ def test_screen_boxes_are_saved_with_the_label(client: TestClient) -> None:
     saved = client.get("/api/images/2026-12-12-001.jpg/label").json()
     assert saved["unidentified"][0]["screen_box"] == sbox
     assert saved["titles"][0]["screen_box"] is None  # older labels have none; the UI derives it
+
+
+def test_propose_tiles_carries_titles_from_the_same_capture_only(
+    client: TestClient, screens: Path
+) -> None:
+    from test_propose import CAMERA_A, CAMERA_B, FULL, photo, screen
+
+    content, truth = screen(FULL)
+    for folder in ("netflix/2026-12-22_a", "netflix/2026-12-22_b"):
+        (screens / folder).mkdir(parents=True)
+    labelled, corners_a = photo(content, CAMERA_A)
+    target, corners_b = photo(content, CAMERA_B)
+    (screens / "netflix/2026-12-22_a/001.jpg").write_bytes(labelled)
+    (screens / "netflix/2026-12-22_a/002.jpg").write_bytes(target)
+    (screens / "netflix/2026-12-22_b/001.jpg").write_bytes(labelled)  # same screen, other capture
+    titles = [
+        {
+            "imdb_id": f"tt{1000000 + poster}",
+            "title": f"Title {poster}",
+            "box": {"x": 0.1, "y": 0.1, "w": 0.1, "h": 0.1},  # the photo box isn't used here
+            "screen_box": {"x": box.x, "y": box.y, "w": box.w, "h": box.h},
+        }
+        for box, poster in truth
+    ]
+    label = {"service": "netflix", "screen": {"corners": corners_a}, "titles": titles}
+    assert (
+        client.put("/api/images/netflix/2026-12-22_a/001.jpg/label", json=label).status_code == 200
+    )
+
+    body = {"screen": {"corners": corners_b}}
+    res = client.post("/api/images/netflix/2026-12-22_a/002.jpg/propose-tiles", json=body).json()
+    assert res["matched_against"] == 1
+    carried = [t for t in res["tiles"] if t["imdb_id"]]
+    assert len(carried) >= 9
+    assert {t["carried_from"] for t in carried} == {"netflix/2026-12-22_a/001.jpg"}
+
+    other = client.post("/api/images/netflix/2026-12-22_b/001.jpg/propose-tiles", json=body).json()
+    assert other["matched_against"] == 0
+    assert not any(t["imdb_id"] for t in other["tiles"])

@@ -36,11 +36,18 @@ lab data there, the annotator stops with an error rather than starting an empty 
    canvas shows the **screen view**: the TV flattened square-on (a homography from its 4
    corners), so boxes are true rectangles that fit tiles without catching neighbouring text.
    <kbd>S</kbd> switches between it and the photo (remembered for the next photos); on the photo,
-   tiles show as their slanted outlines. A new photo starts with **the previous photo's tiles**
-   (boxes and partial flags, no titles), placed on this photo's screen: photos taken in a row
-   show the same layout, so delete or adjust what changed. **Find tiles** (<kbd>F</kbd>, also
-   automatic) then adds any tile it finds that isn't already covered; OCR reads the new ones from
-   the flattened screen. Add missed tiles with <kbd>B</kbd> (drag a box). New boxes take the top
+   tiles show as their slanted outlines. **Find tiles** (<kbd>F</kbd>, also automatic once the
+   screen is accepted) proposes tiles from three sources, skipping any already covered:
+   - **Carried** from labelled photos of the same screen in this photo's folder (another zoom
+     or angle, or rows a scroll kept), found by matching the screen's content, so shot order
+     doesn't matter: label one pass of a capture and the others are pre-filled. Their titles
+     come too, shown in blue with a "?" and **not saved until you accept them**: <kbd>A</kbd>
+     (or **Accept carried titles**) for all, or **Accept**/**Reject** on a tile's card.
+   - **Detected** rectangles on the flattened screen.
+   - **Grid:** the gaps and cut-off ends of rows whose tiles share a width and spacing (a row
+     with one tile borrows the spacing of the nearest labelled photo's rows).
+
+   OCR reads the new tiles that have no carried title, from the flattened screen. Add missed tiles with <kbd>B</kbd> (drag a box). New boxes take the top
    OCR suggestion automatically when the product's own lookup is confident.
 4. **Fix or confirm:** pick an OCR suggestion, search IMDb titles by name, or leave a tile
    unidentified (keep its box). A title our index lacks (new releases with few votes, under 500
@@ -100,6 +107,16 @@ just check-annotator   # ruff, pyright, pytest (runs real OCR on rendered images
 - *Tiles:* the screen is warped flat, rectangles come from edges and a brightness threshold,
   filtered by size, aspect and rectangularity; duplicates, rows (holding several tile-sized
   rectangles) and details inside a tile are dropped; results return in reading order.
+- *Tile proposals* (`propose.py`, the **Find tiles** pipeline): carried, detected, grid. A
+  labelled tile is carried only if enough SIFT matches of the flattened screens fall inside it
+  and its pixels correlate with the pixels where it lands, both lightly blurred and in fine
+  detail (≥ 0.6): Netflix's focused card has the same layout for every title, and interface
+  badges stay put while rows scroll under them. Movements are fitted one after another
+  (RANSAC), since rows scroll on their own; a movement only one tile supports passes on its title
+  but not its box. On the 75 labelled Netflix photos: tiles found 81.1% → 89.1% (precision
+  79.1% → 78.1%), carried titles 32 right and 0 wrong (see
+  [the write-up](../../docs/experiments/2026-12-23-tile-proposals.md)). ~1.5 s a photo once the
+  capture's features are cached.
 - On synthetic scenes (`tests/scene.py`): screen IoU ≈ 0.99 with or without a prior shifted by
   up to 5%; 11/11 tiles, no false ones, ~35 ms. On real photos tiles are found but artwork-heavy
   ones are sometimes split into pieces: to tune against labelled photos.
